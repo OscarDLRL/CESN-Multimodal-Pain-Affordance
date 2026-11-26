@@ -1,0 +1,24 @@
+{
+  "signal": "white",
+  "per_mode": {
+    "vision": {
+      "tau": 0.6,
+      "k": 2,
+      "cv_detect": 61.111111111111114,
+      "cv_false_alarm": 0.9259259259259258
+    },
+    "proprio": {
+      "tau": 0.5,
+      "k": 5,
+      "cv_detect": 84.25925925925925,
+      "cv_false_alarm": 0.9259259259259258
+    },
+    "vision+proprio": {
+      "tau": 0.4,
+      "k": 3,
+      "cv_detect": 98.14814814814815,
+      "cv_false_alarm": 0.0
+    }
+  },
+  "criterion": "leave-one-layout-out CV on train+validation: false alarms == 0, then max detection in time, then max lead; signal fixed a priori to the whitened likelihood"
+}

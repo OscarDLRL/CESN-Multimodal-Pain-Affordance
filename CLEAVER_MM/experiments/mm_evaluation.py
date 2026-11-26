@@ -25,7 +25,7 @@ from CLEAVER_MM.cesn.model import csv_write
 from CLEAVER_MM import data
 from CLEAVER_MM.perception_mm import ItemPerception
 
-OUT = cfg.OUT / "final" / "multimodal" / "results"
+OUT = cfg.MM_RESULTS
 FRAMES = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 45, 60, 90, 120, 150, 222]
 PRED_FROM = 30  # prefix length used for cross-modal prediction
 

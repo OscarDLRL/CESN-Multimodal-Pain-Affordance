@@ -1,0 +1,36 @@
+{
+ "train": [
+  0,
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  7,
+  8,
+  9,
+  10,
+  11,
+  12,
+  13,
+  14,
+  15,
+  16,
+  17
+ ],
+ "validation": [
+  18,
+  19,
+  20
+ ],
+ "test": [
+  21,
+  22,
+  23,
+  24,
+  25,
+  26
+ ],
+ "note": "pair_id = 3*layout + start index. Layouts 0-5: the 6 object permutations (train). 6: validation, 7-8: test; their triangle shifts never appear in train. Fixed before any result."
+}

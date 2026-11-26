@@ -111,7 +111,7 @@ class MotionGatedDynamicDecoder256(nn.Module):
 class V6DualEncoder(nn.Module):
     """Only RGB enters the encoders: no task, grasp XY, qpos, TCP or future frames."""
 
-    def __init__(self, static_latent_dim=128, dynamic_latent_dim=128, detail_size=64, state_dim=0):
+    def __init__(self, static_latent_dim=128, dynamic_latent_dim=128, detail_size=64, state_dim=0, state_linear=False):
         super().__init__()
         self.state_dim = int(state_dim)
         self.static_latent_dim = int(static_latent_dim)
@@ -123,7 +123,12 @@ class V6DualEncoder(nn.Module):
         self.motion_centroid_head = nn.Sequential(nn.Linear(self.dynamic_latent_dim, 64), nn.SiLU(inplace=True), nn.Linear(64, 2), nn.Tanh())
         # Training-only supervision: robot state (TCP xyz, gripper width) from z_dynamic.
         # Never used at inference; forces z_dynamic to encode gripper geometry.
-        if self.state_dim:
+        # state_linear: a single linear map, so robot geometry is a LINEAR direction of z_dynamic
+        # (what a linear CESN readout can interpolate between seen positions).
+        self.state_linear = bool(state_linear)
+        if self.state_dim and self.state_linear:
+            self.state_head = nn.Linear(self.dynamic_latent_dim, self.state_dim)
+        elif self.state_dim:
             self.state_head = nn.Sequential(nn.Linear(self.dynamic_latent_dim, 128), nn.SiLU(inplace=True), nn.Linear(128, self.state_dim))
 
     def encode_static(self, reference):
@@ -167,6 +172,6 @@ class V6DualEncoder(nn.Module):
 def load_checkpoint(path, device="cpu"):
     ckpt = torch.load(path, map_location="cpu", weights_only=False)
     model = V6DualEncoder(ckpt.get("static_latent_dim", 128), ckpt.get("dynamic_latent_dim", 128),
-                          ckpt.get("detail_size", 64), ckpt.get("state_dim", 0))
+                          ckpt.get("detail_size", 64), ckpt.get("state_dim", 0), ckpt.get("state_linear", False))
     model.load_state_dict(ckpt["model_state_dict"])
     return model.to(device).eval(), ckpt

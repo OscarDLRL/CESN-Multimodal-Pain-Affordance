@@ -20,7 +20,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 from CLEAVER_MM import config as cfg  # noqa: E402
 from CLEAVER_MM.analysis.final_figures import GRID, NEUTRAL, SERIES, TEXT, TEXT2, grid_figure, style  # noqa: E402
 
-ROOT = cfg.OUT / "final" / "multimodal"
+ROOT = cfg.MM_OUT
 RES = ROOT / "results"
 MODES = {"vision": f"vision only (every {cfg.OBS_EVERY} frames)", "proprio": "proprioception only (every frame)",
          "vision+proprio": "vision + proprioception"}

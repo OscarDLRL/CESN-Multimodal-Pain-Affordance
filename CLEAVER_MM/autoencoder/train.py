@@ -121,6 +121,7 @@ def main():
     ap.add_argument("--stride", type=int, default=2, help="training frame stride (validation uses 1)")
     ap.add_argument("--detail-size", type=int, default=cfg.DETAIL_SIZE)
     ap.add_argument("--state-weight", type=float, default=0.0, help="training-only TCP/gripper head; 0 disables")
+    ap.add_argument("--state-linear", action="store_true", help="linear state head instead of the 2-layer MLP")
     ap.add_argument("--smooth-weight", type=float, default=0.0, help="latent acceleration penalty; 0 disables")
     ap.add_argument("--resume", action="store_true")
     ap.add_argument("--smoke", action="store_true", help="2 pairs per split, 1 epoch each")
@@ -167,10 +168,10 @@ def main():
                     static_latent_dim=cfg.STATIC_LATENT_DIM, dynamic_latent_dim=cfg.DYNAMIC_LATENT_DIM)
     signature = {k: v for k, v in settings.items() if k != "args"} | {
         k: getattr(a, k) for k in ("static_epochs", "batch_size", "static_batch", "lr", "stride", "detail_size",
-                                   "state_weight", "smooth_weight")}
+                                   "state_weight", "state_linear", "smooth_weight")}
     write_json(out / "settings.json", settings)
 
-    model = V6DualEncoder(cfg.STATIC_LATENT_DIM, cfg.DYNAMIC_LATENT_DIM, a.detail_size, state_dim).cuda().to(memory_format=torch.channels_last)
+    model = V6DualEncoder(cfg.STATIC_LATENT_DIM, cfg.DYNAMIC_LATENT_DIM, a.detail_size, state_dim, a.state_linear).cuda().to(memory_format=torch.channels_last)
     n_params = sum(p.numel() for p in model.parameters())
     print("Parameters:", n_params, "| pairs", {k: len(v) // 2 for k, v in keys.items()}, flush=True)
 
@@ -243,7 +244,7 @@ def main():
             best_loss, stale = vm["total"], 0
             atomic_save(dict(model_state_dict=model.state_dict(), architecture="v6_dual_encoder",
                              static_latent_dim=cfg.STATIC_LATENT_DIM, dynamic_latent_dim=cfg.DYNAMIC_LATENT_DIM,
-                             detail_size=a.detail_size, state_dim=state_dim, state_stats=state_stats,
+                             detail_size=a.detail_size, state_dim=state_dim, state_linear=a.state_linear, state_stats=state_stats,
                              reference_frame=cfg.REFERENCE_FRAME, epoch=epoch,
                              split=cfg.SPLIT), best)
         else:

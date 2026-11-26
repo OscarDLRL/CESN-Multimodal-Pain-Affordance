@@ -6,21 +6,52 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / "CLEAVER_MM"
 OUT = BASE / "outputs"
 
-# Multimodal dataset: 3 objects x 2 approach speeds (Data_makers/build_multiobject_touch.py)
-RGB = ROOT / "datasets" / "multiobject_touch_162" / "multiobject_touch.h5"
+# Task switch (environment variable CLEAVER_MM_TASK):
+#   dense  train on random layouts, test on the interpolation set (unseen positions inside the range)
+#   three  (default) all three objects on the table in every episode; the TARGET and the speed must be
+#          inferred (Data_makers/build_three_object_touch.py, 9 layouts x 3 targets x 2 speeds x 3 starts)
+#   single one object per episode (Data_makers/build_multiobject_touch.py, commit 8fa12b7 results)
+import os
+
+TASK = os.environ.get("CLEAVER_MM_TASK", "three")
+assert TASK in ("dense", "three", "single"), TASK
+TEST_RGB = None  # separate test dataset (dense task only)
 LEGACY_RGB = ROOT / "datasets" / "cleaver_extended_workspace_162_complete" / "cleaver_same_goal_162.h5"
-ITEMS = ("cleaver", "rubiks_cube", "foam_brick")
 SPEEDS = ("slow", "fast")
 PROPRIO_DIM = 7  # arm joint angles
+if TASK == "dense":
+    # train/validation: 36 random layouts over the workspace; test: interpolation set (unseen positions
+    # inside the training range), see Data_makers/build_three_object_touch.py --dense / --interp
+    RGB = ROOT / "datasets" / "three_object_touch_dense_216" / "three_object_touch.h5"
+    TEST_RGB = ROOT / "datasets" / "three_object_touch_interp_108" / "three_object_touch.h5"
+    ITEMS = ("cleaver", "brick", "rubiks_cube")
+    SPLIT_FILE = BASE / "split_dense.json"
+    AE_RUN = "v6_dense"
+    MM_OUT = OUT / "final" / "multimodal_dense"
+elif TASK == "three":
+    RGB = ROOT / "datasets" / "three_object_touch_162" / "three_object_touch.h5"
+    ITEMS = ("cleaver", "brick", "rubiks_cube")  # brick = YCB foam brick x1.5
+    SPLIT_FILE = BASE / "split_three.json"       # by layout, fixed before any result
+    AE_RUN = "v6_mm3"
+    MM_OUT = OUT / "final" / "multimodal_three"
+else:
+    RGB = ROOT / "datasets" / "multiobject_touch_162" / "multiobject_touch.h5"
+    ITEMS = ("cleaver", "rubiks_cube", "foam_brick")
+    SPLIT_FILE = BASE / "split.json"
+    AE_RUN = "v6_mm"
+    MM_OUT = OUT / "final" / "multimodal"
+MM_RESULTS = MM_OUT / "results"
 
 
 def pain_rule(item_id, speed_id):
-    """cleaver -> always | cube -> only if fast | foam -> never."""
+    """three: cleaver always | brick only if fast | cube never.
+    single: cleaver always | cube only if fast | foam never.  (Same function of the item index.)"""
     return int(item_id == 0 or (item_id == 1 and speed_id == 1))
+
+
 OFFGRID = ROOT / "datasets" / "cleaver_offgrid_48" / "cleaver_same_goal_162.h5"
 OFFGRID_PLAN = OFFGRID.parent / "plan.json"  # 4 off-grid cleaver positions x 6 robot starts
 
-SPLIT_FILE = BASE / "split.json"
 SPLIT = json.loads(SPLIT_FILE.read_text())
 TRAIN = sorted(map(int, SPLIT["train"]))
 VALIDATION = sorted(map(int, SPLIT["validation"]))
@@ -55,7 +86,6 @@ RIDGE = 30.0
 SEED = 42
 
 # ---------------------------------------------------------------- online detector (frozen before test)
-AE_RUN = "v6_mm"
 OBS_EVERY = 5        # camera/AE observation every 5 control steps (4 Hz at 20 Hz control)
 DETECT_TAU = 0.1     # PAIN score threshold, chosen on CV (100% detection, 0% false alarms)
 DETECT_CONSECUTIVE = 2

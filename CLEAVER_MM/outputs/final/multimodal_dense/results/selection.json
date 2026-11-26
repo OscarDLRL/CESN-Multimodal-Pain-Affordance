@@ -1,0 +1,10 @@
+{
+  "selected": {
+    "leak": 0.3,
+    "gain_p": 3.0,
+    "gain_v": 1.0
+  },
+  "score_early": 47.31481481481482,
+  "score_late": 85.80246913580247,
+  "criterion": "validation only: mean early joint (target, speed) accuracy over modes"
+}

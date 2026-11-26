@@ -26,19 +26,23 @@ def load(path):
             g = f[k]
             c = np.asarray(g["contact_impulses"])
             hit = np.flatnonzero(c.sum(1) > 1e-4)
-            rows.append(dict(key=k, pair=int(g.attrs["pair_id"]), position=int(g.attrs["object_id"]),
+            objs = np.asarray(g["objects_xy"], np.float32) if "objects_xy" in g else np.asarray(g["target_world"], np.float32)[None, :2]
+            rows.append(dict(key=k, pair=int(g.attrs["pair_id"]), objects_xy=objs,
+                             position=int(g.attrs["object_id"] if "object_id" in g.attrs else g.attrs["layout_id"]),
                              start=int(g.attrs["start_id"]), item=int(g.attrs["item_id"]),
                              speed=int(g.attrs["speed_id"]), label=int(g.attrs["pain_label"]),
                              static=np.asarray(g["z_static"], np.float32), z=np.asarray(g["z_dynamic"], np.float32),
                              q=np.asarray(g["qpos"], np.float32)[:, :NP], xy=np.asarray(g["target_world"], np.float32)[:2],
-                             contact=int(hit[0]) if len(hit) else cfg.SEQ_LEN))
+                             contact=int(hit[0]) if len(hit) else cfg.SEQ_LEN,
+                             moved=int(g.attrs.get("target_is_moved", -1))))
     return rows
 
 
 def stack(rows):
-    d = {k: np.array([r[k] for r in rows]) for k in ("pair", "position", "start", "item", "speed", "label", "contact")}
+    d = {k: np.array([r[k] for r in rows]) for k in ("pair", "position", "start", "item", "speed", "label", "contact", "moved")}
     d.update(keys=[r["key"] for r in rows], static=np.stack([r["static"] for r in rows]),
-             z=np.stack([r["z"] for r in rows]), q=np.stack([r["q"] for r in rows]), xy=np.stack([r["xy"] for r in rows]))
+             z=np.stack([r["z"] for r in rows]), q=np.stack([r["q"] for r in rows]), xy=np.stack([r["xy"] for r in rows]),
+             objects_xy=np.stack([r["objects_xy"] for r in rows]))
     return d
 
 
@@ -60,6 +64,7 @@ def normalize(tr, sets, device):
         d["zn"] = t((d["z"] - zm) / zs)
         d["qn"] = t((d["q"] - qm) / qs)
         d["xyn"] = t(2 * (d["xy"] - lo) / (hi - lo) - 1)
+        d["objects_xyn"] = t(2 * (d["objects_xy"] - lo) / (hi - lo) - 1)
     return dict(static_mean=sm, static_scale=ss, z_mean=zm, z_scale=zs, q_mean=qm, q_scale=qs, lo=lo, hi=hi)
 
 
@@ -159,3 +164,46 @@ def speed_losses(m, d, item, xyn, n, mode, every_v=cfg.OBS_EVERY, every_p=1):
         loss = loss + ((y[:, :, NV:] - qo).square().mean(2) * seen).sum(1) / seen.sum()
         k += 1
     return (loss / k).view(2, B).T
+
+
+@torch.no_grad()
+def hypothesis_losses(m, d, objects_xyn, n, mode, every_v=cfg.OBS_EVERY, every_p=1):
+    """Three-object task: prefix loss [B, items, speeds] for every (target, speed) hypothesis.
+    Hypothesis (i, s) uses context item i, speed s and the (perceived) XY of object i in this scene."""
+    B, I = len(d["keys"]), len(cfg.ITEMS)
+    obs_v, obs_p = MODES[mode]["v"], MODES[mode]["p"]
+    item = torch.arange(I, device=m.device).repeat_interleave(2 * B)            # [I*2*B]
+    sp = torch.arange(2, device=m.device).repeat_interleave(B).repeat(I)
+    xyn = objects_xyn.permute(1, 0, 2).repeat_interleave(2, 0).reshape(-1, 2)   # object i, both speeds
+    c = m.context(item, sp, d["static_n"].repeat(2 * I, 1), xyn)
+    zo = d["zn"][:, :n].repeat(2 * I, 1, 1) if obs_v else None
+    qo = d["qn"][:, :n].repeat(2 * I, 1, 1) if obs_p else None
+    y = m.run(c, n, zo, qo, every_v, every_p)
+    loss, k = 0, 0
+    if obs_v:
+        seen = torch.tensor([t % every_v == 0 for t in range(n)], device=m.device, dtype=torch.float32)
+        loss = loss + ((y[:, :, :NV] - zo).square().mean(2) * seen).sum(1) / seen.sum()
+        k += 1
+    if obs_p:
+        seen = torch.tensor([t % every_p == 0 for t in range(n)], device=m.device, dtype=torch.float32)
+        loss = loss + ((y[:, :, NV:] - qo).square().mean(2) * seen).sum(1) / seen.sum()
+        k += 1
+    return (loss / k).view(I, 2, B).permute(2, 0, 1)
+
+
+def decide(L):
+    """[B, I, 2] losses -> (target [B], speed [B], pain [B], pain score [B]).
+    Pain score = (min loss over SAFE hypotheses - min over PAIN ones) / their sum; > 0 favours pain."""
+    B, I, S = L.shape
+    flat = L.reshape(B, -1).argmin(1)
+    item, speed = flat // S, flat % S
+    rule = torch.tensor([[cfg.pain_rule(i, s) for s in range(S)] for i in range(I)], device=L.device).bool()
+    lp = L[:, rule].min(1).values
+    ls = L[:, ~rule].min(1).values
+    pain = torch.tensor([cfg.pain_rule(int(i), int(s)) for i, s in zip(item, speed)])
+    return item.cpu().numpy(), speed.cpu().numpy(), pain.numpy(), ((ls - lp) / (ls + lp + 1e-12)).cpu().numpy()
+
+
+def split_pairs(rows, pairs):
+    pairs = set(pairs)
+    return stack([r for r in rows if r["pair"] in pairs])

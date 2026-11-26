@@ -18,7 +18,7 @@ from CLEAVER_MM import config as cfg
 from CLEAVER_MM.cesn import multimodal as mm
 from CLEAVER_MM.cesn.model import csv_write
 
-OUT = cfg.OUT / "final" / "multimodal" / "results"
+OUT = cfg.MM_RESULTS
 EARLY = [2, 3, 4, 5, 6, 8, 10, 12, 15, 20]
 LATE = [30, 60, 120]
 

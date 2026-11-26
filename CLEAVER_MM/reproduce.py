@@ -23,7 +23,7 @@ import time
 from CLEAVER_MM import config as cfg
 
 AE = cfg.OUT / "autoencoder" / cfg.AE_RUN
-RES = cfg.OUT / "final" / "multimodal" / "results"
+RES = cfg.MM_RESULTS
 
 
 def py(module, *args):
@@ -41,7 +41,7 @@ STAGES = {
     "selection": (lambda: py("CLEAVER_MM.experiments.mm_selection"), [RES / "selection.json"]),
     "evaluation": (lambda: py("CLEAVER_MM.experiments.mm_evaluation"), [RES / "online.csv"]),
     "figures": (lambda: py("CLEAVER_MM.analysis.mm_figures"),
-                [cfg.OUT / "final" / "multimodal" / "experiments" / "03_online_stop.png"]),
+                [cfg.MM_OUT / "experiments" / "03_online_stop.png"]),
 }
 
 
@@ -64,7 +64,7 @@ def main():
         print(f"[run ] {name}", flush=True)
         fn()
         print(f"[done] {name} in {time.perf_counter() - t0:.0f}s", flush=True)
-    print("FINAL OUTPUTS:", cfg.OUT / "final" / "multimodal")
+    print("FINAL OUTPUTS:", cfg.MM_OUT)
 
 
 if __name__ == "__main__":
