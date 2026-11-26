@@ -20,10 +20,13 @@ Stages for three / dense (approximate time on an RTX 3090):
   baseline_mlp    MLP on the same inputs, same CV selection protocol, test once            ~5 min
   training_cost   CESN vs MLP: operations, CPU-seconds, GPU energy (NVML), memory           ~10 min
   inversion_optimizers  (speed task) enumeration vs golden/L-BFGS/Adam vs simple methods  ~10 min
+  closed_loop     (dense, speed) the detector stops the robot in ManiSkill, 108 episodes   ~5 min
+  seeds           4 more reservoir seeds + bootstrap confidence intervals                  ~20-40 min
   figures         <MM_OUT>/{dataset,experiments}/*.png and <MM_OUT>/RESULTS.md              <1 min
 Nothing is ever selected on test: every choice is made on validation or layout cross-validation.
 """
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -35,10 +38,26 @@ AE = cfg.OUT / "autoencoder" / cfg.AE_RUN
 RES = cfg.MM_RESULTS
 
 
-def py(module, *args):
+def py(module, *args, env=None):
     cmd = [sys.executable, "-m", module, *map(str, args)]
     print("\n$", " ".join(cmd), flush=True)
-    subprocess.run(cmd, cwd=cfg.ROOT, check=True)
+    subprocess.run(cmd, cwd=cfg.ROOT, check=True, env=None if env is None else {**os.environ, **env})
+
+
+EXTRA_SEEDS = (1, 2, 3, 4)
+
+
+def seeds():
+    """Detector re-selection by layout CV + one test evaluation for each extra reservoir seed (leak/gain
+    kept from seed 42), then the summary with bootstrap confidence intervals."""
+    for seed in EXTRA_SEEDS:
+        d = RES / "seeds" / f"seed{seed}"
+        d.mkdir(parents=True, exist_ok=True)
+        shutil.copy(RES / "selection.json", d / "selection.json")
+        env = {"CLEAVER_MM_SEED": str(seed)}
+        py("CLEAVER_MM.experiments.early_decision_cv", env=env)
+        py("CLEAVER_MM.experiments.three_evaluation", env=env)
+    py("CLEAVER_MM.experiments.seed_summary")
 
 
 def single_stages():
@@ -91,11 +110,14 @@ def three_stages(gifs):
         "training_cost": (lambda: py("CLEAVER_MM.experiments.training_cost"), [RES / "training_cost.json"]),
         "figures": (lambda: py("CLEAVER_MM.analysis.three_figures"), [cfg.MM_OUT / "RESULTS.md"]),
     }
-    if cfg.TASK == "speed":  # the optimiser comparison needs a continuous context; figures come last
-        figures = stages.pop("figures")
+    figures = stages.pop("figures")  # figures come last
+    if cfg.TASK == "speed":  # the optimiser comparison needs a continuous context
         stages["inversion_optimizers"] = (lambda: py("CLEAVER_MM.experiments.inversion_optimizers"),
                                           [RES / "inversion_optimizers" / "results.csv"])
-        stages["figures"] = figures
+    if cfg.TASK in ("dense", "speed"):
+        stages["closed_loop"] = (lambda: py("CLEAVER_MM.sim.closed_loop_mm"), [RES / "closed_loop_summary.json"])
+        stages["seeds"] = (seeds, [RES / "seeds_summary.json"])
+    stages["figures"] = figures
     return stages
 
 

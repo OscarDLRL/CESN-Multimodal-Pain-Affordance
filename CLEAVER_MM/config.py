@@ -65,6 +65,11 @@ else:
 if PROPRIO_VEL:
     MM_OUT = MM_OUT.with_name(MM_OUT.name + "_vel")
 MM_RESULTS = MM_OUT / "results"
+# Reservoir seed (CLEAVER_MM_SEED). 42 is the reported configuration; other seeds re-select only the
+# detector by layout CV (leak/gain stay as selected with seed 42) and write to results/seeds/seed<N>/.
+SEED = int(os.environ.get("CLEAVER_MM_SEED", "42"))
+if SEED != 42:
+    MM_RESULTS = MM_OUT / "results" / "seeds" / f"seed{SEED}"
 
 
 def pain_rule(item_id, speed_id):
@@ -106,7 +111,6 @@ SPECTRAL_RADIUS = 0.6
 LEAK_RATE = 0.015
 FEEDBACK_GAIN = 1.0
 RIDGE = 30.0
-SEED = 42
 
 # ---------------------------------------------------------------- online detector (frozen before test)
 OBS_EVERY = 5        # camera/AE observation every 5 control steps (4 Hz at 20 Hz control)

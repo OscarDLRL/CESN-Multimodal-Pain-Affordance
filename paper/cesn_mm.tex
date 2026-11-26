@@ -351,8 +351,66 @@ Vision + proprio & \textbf{100} & 100 / 100 & \textbf{0.0} & 10\\\bottomrule
 \label{fig:stop}
 \end{figure}
 
-Closed-loop execution in the simulator, where the stop modifies the executed actions, is
-\TBD[: closed-loop results with the three-object scenes].
+\subsection{Closed-Loop Pain Avoidance}
+The detector then ran inside ManiSkill on all 108 test episodes of each task, with live observations:
+proprioception at every control step and the camera, encoded by the autoencoder, every five steps. It
+keeps one reservoir state and one accumulated loss per hypothesis, so a decision costs one reservoir
+update per hypothesis. On alarm the arm holds its current joint configuration until the end of the
+episode. CESN, perception, normalisation and detector are fitted exactly as for the offline evaluation.
+In both tasks every painful approach was stopped before any contact with the target, including at the
+moved positions and, in the continuous task, at the unseen speeds; no safe approach was stopped, and no
+non-target object was touched (Table~\ref{tab:closedloop}). Every alarm fell on the same step as in the
+offline evaluation, as the observations before the stop are those of the recorded episodes.
+
+\begin{table}[H]
+\centering
+\caption{Closed-loop results in ManiSkill (test, vision + proprioception).}
+\label{tab:closedloop}
+\begin{tabular}{lcc}
+\toprule
+Metric & Two speeds & Continuous speed\\\midrule
+Painful / safe episodes & 54 / 54 & 54 / 54\\
+Painful contacts avoided & 100\,\% & 100\,\%\\
+\quad moved / anchor target & 100 / 100\,\% & 100 / 100\,\%\\
+False stops & 0\,\% & 0\,\%\\
+Median / minimum lead (steps) & 48 / 16 & 56 / 40\\
+Alarms identical to offline & 100\,\% & 100\,\%\\
+Hypotheses per step & 6 & 75\\
+Mean detector step (ms) & 3.2 & 1.5\\\bottomrule
+\end{tabular}
+\end{table}
+
+The mean detector step includes the autoencoder on observation steps. A few steps took up to 116\,ms,
+above the 50\,ms control period; they occurred while other GPU jobs shared the device, and the first
+step of each episode includes kernel warm-up. With zero misses on 54 painful episodes, the rule of three
+bounds the true miss rate below 5.6\,\% at 95\,\% confidence.
+
+\subsection{Variability across Seeds}
+Every number above comes from reservoir seed 42. We repeated the detector selection (layout
+cross-validation, leak and gain kept) and the test evaluation with four more seeds
+(Table~\ref{tab:seeds}). Confidence intervals of the mean over seeds come from 5000 bootstrap
+resamples of the 18 (layout, robot start) groups of the test set, not of single episodes, since
+episodes of one group share the scene. Seed 42 lies at the upper end of the range for the two-speed
+task (100\,\% stopped against a mean of 98.5\,\%).
+
+\begin{table}[H]
+\centering
+\caption{Five reservoir seeds, test, vision + proprioception: mean $\pm$ s.d.\ (95\,\% CI of the mean).}
+\label{tab:seeds}
+\begin{tabular}{lcc}
+\toprule
+& Two speeds & Continuous speed\\\midrule
+Stopped in time (\%) & $98.5\pm2.4$ (96.7--100) & $100\pm0$ (100--100)\\
+False alarms (\%) & $0.4\pm0.8$ (0--1.1) & $0.7\pm1.7$ (0--1.9)\\
+Alarm step, fast pain & $9.6\pm1.5$ & $12.5\pm1.4$\\
+Acc.\ after 10 steps (\%) & $68.7\pm0.8$ & $91.1\pm3.1$\\
+Acc.\ after 20 steps (\%) & $79.8\pm2.8$ & $99.3\pm1.0$\\
+Speed MAE after 20 steps (cm/s) & -- & $0.4\pm0.0$\\\bottomrule
+\end{tabular}
+\end{table}
+
+Vision alone varies much more across seeds (stopped $74.8\pm10.7$\,\% and $70.0\pm15.8$\,\%), and
+proprioception alone in the continuous task occasionally raises false alarms ($2.6\pm5.8$\,\%).
 
 \subsection{Early Decision}
 Two changes made early decisions reliable. First, whitening the loss and choosing $\tau$, $K$ by
@@ -584,9 +642,11 @@ position is inverted too (B).}
 % ==================================================
 \subsection{Limitations}
 The experiments use a fixed camera, planned straight reaches from three robot starts, rigid objects held
-by a fixture, and a declared pain rule (backed by, but not derived from, the contact impulse). Every
-number comes from one reservoir seed; the test set has 54 painful episodes, and confidence intervals are
-\TBD. The detector interrupts rather than replans the motion. Vision alone does not interpolate well,
+by a fixture, and a declared pain rule (backed by, but not derived from, the contact impulse). The test
+set has 54 painful episodes in 18 scene groups, so the confidence intervals are wide; seed variability
+is reported for the CESN but not for the MLP. The closed loop replays recorded plans with a stop, so the
+observations before the alarm equal the recorded ones; perturbations, noise and replanning are
+untested. The detector interrupts rather than replans the motion. Vision alone does not interpolate well,
 and the perception error for the cleaver (15.5\,mm) is the largest of the three objects. A nearest
 neighbour on raw proprioception remains faster at identifying target and speed in this dataset.
 
@@ -600,9 +660,11 @@ contact on fast reaches. A fully connected network on the same inputs did not ge
 positions and cost 31 times more GPU energy to select and train. With a continuous approach speed the
 CESN estimated unseen speeds within about 0.4\,cm/s; a posterior pain score was needed to turn this
 into reliable stops near the threshold. Enumerating the hypotheses was as accurate as gradient
-optimisers at a fraction of their cost. Remaining work: closed-loop execution with the three objects,
-multiple seeds, and a two-time-scale reservoir for long-horizon prediction. \TBD[: final summary after
-these results]
+optimisers at a fraction of their cost. In closed loop, the robot avoided every painful contact in both
+tasks without a false stop, and the results hold across reservoir seeds (two speeds: 98.5\,\% stopped,
+0.4\,\% false alarms; continuous speed: 100\,\% and 0.7\,\%). Open problems are the slow early
+identification compared with a nearest neighbour on proprioception, vision-only inference, and
+long-horizon cross-modal prediction, for which a reservoir with two time scales is the next step.
 
 \section*{Code Availability}
 Source code, data-generation scripts and evaluation scripts: \TBD[: repository URL], branch

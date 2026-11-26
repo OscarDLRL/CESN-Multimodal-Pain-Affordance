@@ -125,6 +125,15 @@ same speed estimate (gradient methods 3-15x more costly); inverting the XY as we
 worse than perception alone (17-19 vs 7.5 mm). A ridge regression on proprioception estimates the speed
 as well as the CESN (but not the target).
 
+## Closed loop and seeds
+`sim/closed_loop_mm.py`: the detector runs inside ManiSkill on all 108 test episodes (proprioception every
+step, camera every 5 steps, one reservoir state per hypothesis); on alarm the arm holds its configuration.
+Both tasks: 100% of painful contacts avoided (moved and anchor targets), 0% false stops, no non-target
+contact, every alarm on the same step as offline; median / minimum lead 48 / 16 steps (two speeds) and
+56 / 40 (continuous). `experiments/seed_summary.py`: five reservoir seeds, detector re-selected by CV,
+bootstrap over the 18 (layout, start) groups: two speeds 98.5 +- 2.4% stopped, 0.4 +- 0.8% false alarms;
+continuous speed 100 +- 0% and 0.7 +- 1.7% (`SEEDS.md` per task).
+
 ## Negative results kept on record
 - Linear state head on the AE (`--state-weight --state-linear`): did not remove the gripper offset on
   the triangle layouts; the cause was position coverage, which the dense layouts fixed.
