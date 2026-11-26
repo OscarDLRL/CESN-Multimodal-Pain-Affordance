@@ -2,21 +2,21 @@
   "signal": "white",
   "per_mode": {
     "vision": {
-      "tau": 0.6,
+      "tau": 0.5,
       "k": 2,
-      "cv_detect": 61.111111111111114,
-      "cv_false_alarm": 0.9259259259259258
+      "cv_detect": 87.03703703703704,
+      "cv_false_alarm": 0.0
     },
     "proprio": {
       "tau": 0.5,
       "k": 5,
-      "cv_detect": 84.25925925925925,
-      "cv_false_alarm": 0.9259259259259258
+      "cv_detect": 91.66666666666666,
+      "cv_false_alarm": 0.0
     },
     "vision+proprio": {
-      "tau": 0.4,
-      "k": 3,
-      "cv_detect": 98.14814814814815,
+      "tau": 0.5,
+      "k": 2,
+      "cv_detect": 97.22222222222221,
       "cv_false_alarm": 0.0
     }
   },

@@ -1,46 +1,112 @@
 # CESN Multimodal Pain Affordance
 
-Continuation of `CESN_Context_Inversion_Pain_Affordance` (commit 79bb7bd). Package
-`CLEAVER_MM`. Two modalities - **vision** and **proprioception** - and a pain
-affordance that depends on the **object** and on **how the robot approaches it**.
+Continuation of `CESN_Context_Inversion_Pain_Affordance` (commit 79bb7bd). Package `CLEAVER_MM`.
+A robot learns to **anticipate pain before contact**: a V6 autoencoder turns camera frames into latents,
+and a Context Echo State Network (CESN) with output feedback predicts the coming vision and
+proprioception under a context that is **inferred by inversion** while the robot moves.
 
-## Task (`Data_makers/build_multiobject_touch.py`)
-Top-down approach with a closed gripper that touches the top of one object
-(virtual fixture holds it). 3 objects x 2 speeds x 9 positions x 3 robot starts = 162 episodes.
+## Task
+Three objects are on the table in **every** episode, so a single image does not say which one will be
+touched; the target has to be inferred from the motion. A closed gripper approaches one of them from
+above, slowly (reach in 150 control steps) or fast (60 steps), and touches its top.
 
-| object | slow (150 steps) | fast (60 steps) |
-|---|---|---|
-| cleaver (edge up) | pain | pain |
-| Rubik's cube (hard) | no pain | pain |
-| foam brick (soft) | no pain | no pain |
+| object | size | slow | fast |
+|---|---|---|---|
+| cleaver (edge up) | largest: 18 cm blade + 12 cm handle, 9 cm high | pain | pain |
+| brick (YCB foam brick x1.5) | medium: 8 x 12 x 8 cm | no pain | **pain** |
+| Rubik's cube | smallest: 6 cm | no pain | no pain |
 
-The rule is semantic (declared): PhysX is rigid, "soft" is a category. Physically,
-contact impulses are larger when fast (cube 0.34 vs 0.22, cleaver 0.28 vs 0.16).
-Split by position (same split.json): train 6 positions, validation K2, test K5 + K6.
+The rule is declared, but it is backed by the contact physics: the reach has one velocity profile
+(smooth start, then constant speed, no stop) and ends 1.5 cm below the top surface, so the contact
+happens at cruise speed and a fast touch hits 2-3x harder (`dataset/03_contact_physics.png`).
+Objects are held by a virtual fixture; contacts with the two non-target objects are recorded and are
+zero in every episode.
 
-## Model
-- **Static vision (frame 1)**: which object (template matching) and where (per-object
-  homography). Test: 100% object, 4.6 mm XY.
-- **Two-modality CESN** (`cesn/multimodal.py`): context [object, speed, z_static, XY];
-  outputs and feedback for vision (z_dynamic, every 5 frames) and proprioception
-  (7 joints, every frame). Context inversion over the speed; pain = rule(object, speed).
-  Leak 0.15 and proprioceptive gain 3 chosen on validation only.
+## Tasks / datasets (`Data_makers/build_three_object_touch.py`)
+Select with the environment variable `CLEAVER_MM_TASK`.
 
-## Results (test, 36 episodes) - `outputs/final/multimodal/`
-| observed | speed 100% from | online stop before contact (pain) | false stops | lead on fast cube |
-|---|---|---|---|---|
-| vision only (every 5 frames) | frame 6 | 100% | 0% | 43 frames |
-| proprioception only | frame 12 | 100% | 11% | 49 frames |
-| **vision + proprioception** | frame 6 | **100%** | **0%** | **51 frames** |
+| task | train / validation | test | what it measures |
+|---|---|---|---|
+| `dense` (main) | 36 random layouts over the workspace, 1 robot start each (30 / 6) = 216 episodes | **interpolation set**: 6 layouts x 3 starts = 108 episodes; in each layout one object is moved to a position 8-12 cm from any training position but inside the training range | generalisation to unseen object positions |
+| `three` | triangle of 3 slots, 6 permutations + shifts; layouts 0-5 / 6 | layouts 7, 8 (shifted triangle) | first version, sparse positions |
+| `single` | one object per episode (commit 8fa12b7) | positions K5, K6 | historical |
 
-Cross-modal (DMBN-like): from 30 frames of vision the CESN predicts the joints
-(future NRMSE 0.37 vs 0.50 context-free) and from joints it imagines the camera view
-(0.50 vs 0.83), decoded to images by the AE.
+Training positions keep at least 4 cm from every interpolation position of the same object. All splits
+and the interpolation layouts were fixed before any result.
 
-Honest notes: a nearest-neighbour on either raw prefix already gets the speed from
-frame 2, so the CESN's value is the generative / cross-modal / closed-loop part, not
-raw classification. Faster leak (needed early) degrades long-horizon prediction.
+## Method
+- **Static vision, frame 1** (`perception_three.py`): XY of the three objects by template matching +
+  inversion of the known camera geometry. It does not say which object is the target.
+- **Autoencoder V6** (`autoencoder/`): static (128) + dynamic (128) latents, reference = frame 1.
+- **Two-modality CESN** (`cesn/multimodal.py`): context [object, speed, z_static, XY of that object];
+  feedback and outputs for vision (z_dynamic, every 5 frames) and proprioception (7 joints, every frame).
+- **Inversion over 6 hypotheses** (target object x speed): each hypothesis runs with its own context;
+  the prefix prediction error, whitened by the per-step residual variance measured on training data,
+  selects the hypothesis. Pain = rule(target, speed).
+- **Online detector**: pain score = (best safe loss - best pain loss) / sum; alarm after K consecutive
+  decisions above tau. tau and K per modality are chosen by layout cross-validation (0 false alarms
+  first, then maximal detection).
+
+Rules of the study: nothing is chosen on test (only validation or cross-validation by layout), and
+negative results are reported as they are (see below and the comments in the scripts).
 
 ## Reproduce
-`python -m CLEAVER_MM.reproduce` (env `esn`, CUDA) - dataset, AE, selection,
-evaluation, figures. `datasets/` holds the new data plus links to the original datasets.
+Conda env `esn` (CUDA GPU). From the repository root:
+
+```bash
+CLEAVER_MM_TASK=dense python -m CLEAVER_MM.reproduce          # everything for the main study
+CLEAVER_MM_TASK=dense python -m CLEAVER_MM.reproduce --only figures          # only the figures
+CLEAVER_MM_TASK=dense python -m CLEAVER_MM.reproduce --only evaluation figures --force
+CLEAVER_MM_TASK=three python -m CLEAVER_MM.reproduce          # triangle-layout task
+```
+
+Stages: `dataset` -> `autoencoder` -> `diagnostics` -> `selection` -> `early_decision` -> `evaluation`
+-> `figures` (about 50 min in total on an RTX 3090; `--gifs` adds AE reconstruction GIFs). A stage is
+skipped when its outputs exist unless `--force` is given.
+
+Outputs, per task, in `CLEAVER_MM/outputs/final/multimodal_<task>/`:
+
+| file | content |
+|---|---|
+| `RESULTS.md` | all key numbers as tables (regenerated by the figures stage) |
+| `dataset/01_scenes.png` | example reference frames of train / validation / test layouts |
+| `dataset/02_object_positions.png` | every object position per split; moved (novel) positions circled |
+| `dataset/03_contact_physics.png` | contact speed and impact impulse per object and speed |
+| `experiments/01_accuracy_vs_frames.png` | target+speed and pain accuracy vs observed frames, per modality, with nearest-neighbour references |
+| `experiments/02_interpolation.png` | accuracy when the target is the moved object vs an object on a seen position |
+| `experiments/03_early_decision_cv.png` | plain vs whitened inversion under layout cross-validation |
+| `experiments/04_online_stop.png` | online stop on test: stopped in time, false alarms, alarm step |
+| `experiments/05_ae_gripper_offset.png` | reconstructed vs real gripper position (validation) per AE run |
+| `results/*.csv`, `results/*.json` | raw numbers behind every figure (selection, CV, history, online, cross-modal) |
+
+Individual scripts (all honour `CLEAVER_MM_TASK`): `experiments/three_selection.py`,
+`experiments/early_decision_cv.py`, `experiments/three_evaluation.py`, `analysis/three_figures.py`,
+`analysis/gripper_offset.py`, `analysis/reconstruction_gifs.py`.
+
+## Main results (`dense`, interpolation test, 108 episodes) - full tables in `RESULTS.md`
+| observed | pain stopped in time | target moved / anchor | false alarms | median alarm step, fast pain (contact ~58) |
+|---|---|---|---|---|
+| vision (every 5 frames) | 87.0% | 88.9% / 86.1% | 1.9% | 25 |
+| proprioception | 96.3% | 100% / 94.4% | 3.7% | 18 |
+| **vision + proprioception** | **98.1%** | 100% / 97.2% | **0%** | **13.5** |
+
+- Novel object positions are handled as well as seen ones: with vision + proprioception the target and
+  speed are both right in 81% (moved) / 78% (anchor) of the episodes after 20 frames and 100% / 97%
+  after 45.
+- The single miss is a slow approach to the cleaver (anchor position) that never raised an alarm.
+- Cross-modal prediction beyond the observed 30 frames beats the context-free mean (vision -> joints
+  NRMSE 0.55 vs 0.78; joints -> vision 0.82 vs 0.94).
+- AE (validation): reconstructed gripper within 1 pixel (~4 mm) of the real one in the contact phase.
+
+## Negative results kept on record
+- Linear state head on the AE (`--state-weight --state-linear`): did not remove the gripper offset on
+  the triangle layouts; the cause was position coverage, which the dense layouts fixed.
+- Discriminative readout on the reservoir states: target accuracy at chance under layout CV (a linear
+  readout cannot map "moves towards wherever object X is").
+- Reservoir warm-up before t = 0: lowers early accuracy (75% -> 60% at 10 frames).
+- The CESN is much slower than a nearest neighbour on the raw prefix at identifying target and speed
+  (vision + proprioception: 50% vs 84-99% after 10 frames); its value is the generative, cross-modal
+  and closed-loop part, and early inference is the main open problem.
+- First version of the trajectory (two segments, each starting and ending at rest) stopped above the
+  object and touched at ~0 speed, so "fast" did not hit harder; replaced (datasets `*_trajv1`, commit
+  e0b96ac). With it, long-horizon cross-modal prediction was worse than the context-free mean.

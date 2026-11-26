@@ -3,18 +3,18 @@
   "per_mode": {
     "vision": {
       "tau": 0.5,
-      "k": 5,
-      "cv_detect": 85.71428571428571,
+      "k": 2,
+      "cv_detect": 90.47619047619048,
       "cv_false_alarm": 0.0
     },
     "proprio": {
-      "tau": 0.5,
-      "k": 3,
-      "cv_detect": 98.4126984126984,
+      "tau": 0.4,
+      "k": 2,
+      "cv_detect": 100.0,
       "cv_false_alarm": 0.0
     },
     "vision+proprio": {
-      "tau": 0.4,
+      "tau": 0.3,
       "k": 2,
       "cv_detect": 100.0,
       "cv_false_alarm": 0.0

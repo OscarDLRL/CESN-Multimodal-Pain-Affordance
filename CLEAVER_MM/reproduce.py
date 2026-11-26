@@ -1,18 +1,23 @@
-"""Reproduce the two-modality (vision + proprioception) pain-affordance study.
+"""Reproduce every experiment and figure of a task, end to end.
 
-Run from the repository root (conda env `esn`, CUDA):
-    python -m CLEAVER_MM.reproduce              # skip stages whose outputs exist
-    python -m CLEAVER_MM.reproduce --force      # recompute everything
-    python -m CLEAVER_MM.reproduce --only evaluation figures
+Run from the repository root (conda env `esn`, CUDA). The task is chosen with CLEAVER_MM_TASK:
 
-Stages:
-  dataset      ManiSkill: 3 objects x 2 speeds x 9 positions x 3 robot starts = 162 episodes   ~3 min
-  autoencoder  V6 dual encoder on the new scenes (reference frame 1) + latents (z, joints)   ~8 min
-  selection    leak / proprioceptive gain of the two-modality CESN, VALIDATION only         ~3 min
-  evaluation   test positions K5, K6: modalities, cross-modal prediction, online stop       ~2 min
-  figures      outputs/final/multimodal/{dataset,experiments}/*.png                         <1 min
-The single-modality cleaver study (held-out grid, off-grid, closed loop) lives in the
-original repository (CESN_Context_Inversion_Pain_Affordance, CLEAVER_OPTIMIZED.reproduce).
+    CLEAVER_MM_TASK=dense  python -m CLEAVER_MM.reproduce      # main study: random layouts + interpolation test
+    CLEAVER_MM_TASK=three  python -m CLEAVER_MM.reproduce      # triangle layouts, test layouts 7-8
+    CLEAVER_MM_TASK=single python -m CLEAVER_MM.reproduce      # one object per episode (commit 8fa12b7)
+    ... --force                      recompute stages whose outputs exist
+    ... --only evaluation figures    run some stages only
+    ... --gifs                       also write the AE reconstruction GIFs (~150 MB, not versioned)
+
+Stages for three / dense (approximate time on an RTX 3090):
+  dataset         ManiSkill episodes (dense also builds the interpolation test set)        ~5 min
+  autoencoder     V6 dual encoder + latents (+ interpolation latents)                       ~10-25 min
+  diagnostics     AE stability on validation (static-region error, gripper shift)           ~3 min
+  selection       CESN leak / proprioceptive gain, VALIDATION only                          ~3 min
+  early_decision  whitened inversion + detector tau/K by layout cross-validation            ~5-10 min
+  evaluation      test once: accuracy vs frames, cross-modal, online stop                  ~3 min
+  figures         <MM_OUT>/{dataset,experiments}/*.png and <MM_OUT>/RESULTS.md              <1 min
+Nothing is ever selected on test: every choice is made on validation or layout cross-validation.
 """
 import argparse
 import shutil
@@ -32,34 +37,71 @@ def py(module, *args):
     subprocess.run(cmd, cwd=cfg.ROOT, check=True)
 
 
-STAGES = {
-    "dataset": (lambda: py("Data_makers.build_multiobject_touch"), [cfg.RGB]),
-    "autoencoder": (lambda: (py("CLEAVER_MM.autoencoder.train", "--run", cfg.AE_RUN),
-                             py("CLEAVER_MM.autoencoder.extract_latents", "--run", cfg.AE_RUN),
-                             py("CLEAVER_MM.analysis.reconstruction", "--checkpoint", AE / "autoencoder.pt")),
-                    [AE / "latents.h5"]),
-    "selection": (lambda: py("CLEAVER_MM.experiments.mm_selection"), [RES / "selection.json"]),
-    "evaluation": (lambda: py("CLEAVER_MM.experiments.mm_evaluation"), [RES / "online.csv"]),
-    "figures": (lambda: py("CLEAVER_MM.analysis.mm_figures"),
-                [cfg.MM_OUT / "experiments" / "03_online_stop.png"]),
-}
+def single_stages():
+    return {
+        "dataset": (lambda: py("Data_makers.build_multiobject_touch"), [cfg.RGB]),
+        "autoencoder": (lambda: (py("CLEAVER_MM.autoencoder.train", "--run", cfg.AE_RUN),
+                                 py("CLEAVER_MM.autoencoder.extract_latents", "--run", cfg.AE_RUN),
+                                 py("CLEAVER_MM.analysis.reconstruction", "--checkpoint", AE / "autoencoder.pt")),
+                        [AE / "latents.h5"]),
+        "selection": (lambda: py("CLEAVER_MM.experiments.mm_selection"), [RES / "selection.json"]),
+        "evaluation": (lambda: py("CLEAVER_MM.experiments.mm_evaluation"), [RES / "online.csv"]),
+        "figures": (lambda: py("CLEAVER_MM.analysis.mm_figures"), [cfg.MM_OUT / "experiments" / "03_online_stop.png"]),
+    }
+
+
+def three_stages(gifs):
+    builder = "Data_makers.build_three_object_touch"
+
+    def dataset():
+        py(builder, *(["--dense"] if cfg.TASK == "dense" else []))
+        if cfg.TEST_RGB:
+            py(builder, "--interp")
+
+    def autoencoder():
+        py("CLEAVER_MM.autoencoder.train", "--run", cfg.AE_RUN)
+        py("CLEAVER_MM.autoencoder.extract_latents", "--run", cfg.AE_RUN)
+        if cfg.TEST_RGB:
+            py("CLEAVER_MM.autoencoder.extract_latents", "--run", cfg.AE_RUN, "--dataset", cfg.TEST_RGB, "--name", "latents_interp.h5")
+
+    def diagnostics():
+        py("CLEAVER_MM.analysis.reconstruction", "--checkpoint", AE / "autoencoder.pt")
+        py("CLEAVER_MM.analysis.gripper_offset", "--run", cfg.AE_RUN)
+        if gifs:
+            py("CLEAVER_MM.analysis.reconstruction_gifs", "--split", "validation")
+
+    data_out = [cfg.RGB] + ([cfg.TEST_RGB] if cfg.TEST_RGB else [])
+    ae_out = [AE / "latents.h5"] + ([AE / "latents_interp.h5"] if cfg.TEST_RGB else [])
+    return {
+        "dataset": (dataset, data_out),
+        "autoencoder": (autoencoder, ae_out),
+        "diagnostics": (diagnostics, [cfg.MM_OUT / "dataset" / "ae_reconstruction" / cfg.AE_RUN / "gripper_offset_validation.csv"]),
+        "selection": (lambda: py("CLEAVER_MM.experiments.three_selection"), [RES / "selection.json"]),
+        "early_decision": (lambda: py("CLEAVER_MM.experiments.early_decision_cv"), [RES / "early_decision" / "detector_selected.json"]),
+        "evaluation": (lambda: py("CLEAVER_MM.experiments.three_evaluation"), [RES / "online.csv"]),
+        "figures": (lambda: py("CLEAVER_MM.analysis.three_figures"), [cfg.MM_OUT / "RESULTS.md"]),
+    }
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--force", action="store_true")
-    ap.add_argument("--only", nargs="+", choices=list(STAGES), default=list(STAGES))
+    ap.add_argument("--only", nargs="+", default=None)
+    ap.add_argument("--gifs", action="store_true")
     a = ap.parse_args()
-    for name, (fn, outputs) in STAGES.items():
-        if name not in a.only:
+    stages = single_stages() if cfg.TASK == "single" else three_stages(a.gifs)
+    only = a.only or list(stages)
+    unknown = set(only) - set(stages)
+    assert not unknown, f"unknown stages {unknown}; task {cfg.TASK} has {list(stages)}"
+    print(f"TASK {cfg.TASK} | dataset {cfg.RGB.parent.name} | AE {cfg.AE_RUN} | outputs {cfg.MM_OUT}", flush=True)
+    for name, (fn, outputs) in stages.items():
+        if name not in only:
             continue
         if not a.force and all(p.exists() for p in outputs):
             print(f"[skip] {name}: outputs exist", flush=True)
             continue
         if a.force and name == "autoencoder" and AE.exists():
             shutil.rmtree(AE)
-        if a.force and name == "dataset" and cfg.RGB.parent.exists():
-            shutil.rmtree(cfg.RGB.parent)
         t0 = time.perf_counter()
         print(f"[run ] {name}", flush=True)
         fn()

@@ -47,6 +47,10 @@ STARTS = (1, 4, 7)  # R2, R5, R8
 WORKSPACE = Path("datasets/cleaver_extended_workspace_162_complete/workspace_config.json")
 OUT = Path("datasets/three_object_touch_162")
 ABOVE = 0.10
+# v2 trajectory: ONE velocity profile over the whole path (smooth acceleration during the first ACCEL
+# fraction of the time, then constant cruise speed), no stop at the via point, and the end point PRESS
+# below the top surface, so the contact happens at cruise speed (fast touches really are faster).
+PRESS, ACCEL = 0.015, 0.3
 
 
 def pain_rule(item, speed):
@@ -254,6 +258,65 @@ class Capture(base.CaptureEnv):
         return ep
 
 
+def ik_path(planner, env, points, quat, knots_per_m=500):
+    """Joint path along straight segments through `points` (same IK rules as v4.cartesian_plan);
+    returns (arc length of each knot [m], joint configurations [K, 7])."""
+    backend = planner.planner
+    q = backend.pad_qpos(base.get_qpos(env).astype(float))
+    idx = np.asarray(backend.move_group_joint_indices, dtype=int)
+    mask = np.ones(len(q), dtype=bool)
+    mask[idx] = False
+    s_all, path, s0 = [0.0], [q[idx].copy()], 0.0
+    for seg in range(len(points) - 1):
+        a, b = points[seg], points[seg + 1]
+        length = float(np.linalg.norm(b - a))
+        knots = max(10, int(np.ceil(length * knots_per_m)))
+        for k in range(1, knots + 1):
+            p = a + (b - a) * k / knots
+            pose = planner._transform_pose_for_planning(sapien.Pose(p=p, q=quat))
+            target = backend.transform_goal_to_wrt_base(np.r_[pose.p, pose.q])
+            cands = []
+            for attempts in (1, 20):
+                status, sols = backend.IK(target, q.copy(), mask=mask.tolist(), n_init_qpos=attempts, threshold=.001)
+                if status == "Success":
+                    for v in sols:
+                        v = np.asarray(v, float)
+                        if v.shape == q.shape and np.isfinite(v).all():
+                            d = v[idx] - q[idx]
+                            cands.append((float(np.max(np.abs(d))), float(np.linalg.norm(d)), v.copy()))
+                if cands and min(c[0] for c in cands) <= .15:
+                    break
+            if not cands:
+                raise RuntimeError(f"IK failed segment {seg + 1}, knot {k}/{knots}: {status}")
+            jump, _, q = min(cands, key=lambda c: (c[0], c[1]))
+            if jump > .15:
+                raise RuntimeError(f"IK discontinuity segment {seg + 1}, knot {k}/{knots}: {jump:.4f} rad")
+            path.append(q[idx].copy())
+            s_all.append(s0 + length * k / knots)
+        s0 += length
+    return np.asarray(s_all), np.asarray(path)
+
+
+def time_profile(steps, accel=ACCEL):
+    """Normalised arc length at each of steps+1 commands: velocity ramps up smoothly (smoothstep in
+    velocity) during the first `accel` of the time, then stays constant until the end."""
+    u = np.linspace(0, 1, steps + 1)
+    x = np.clip(u / accel, 0, 1)
+    v = x * x * (3 - 2 * x)
+    s = np.concatenate([[0], np.cumsum((v[1:] + v[:-1]) / 2)])
+    return s / s[-1]
+
+
+def continuous_plan(planner, env, points, quat, steps):
+    s, path = ik_path(planner, env, points, quat)
+    target = time_profile(steps) * s[-1]
+    cmds = np.column_stack([np.interp(target, s, path[:, j]) for j in range(path.shape[1])])
+    jump = float(np.max(np.abs(np.diff(cmds, axis=0))))
+    if jump > .15:
+        raise RuntimeError(f"execution jump {jump:.3f} rad")
+    return cmds
+
+
 def run_episode(env, lay, item, speed, start):
     env.target = item
     env.reset(seed=123, options=dict(layout=lay, target=item))
@@ -269,8 +332,8 @@ def run_episode(env, lay, item, speed, start):
         e.hold_objects()
         env.restart_capture_from_current_state()
         tcp0 = base.get_tcp_xyz(env).astype(float)
-        points = np.stack([tcp0, top + [0, 0, ABOVE], top])
-        cmds = v4.cartesian_plan(planner, env, points, [qv, qv, qv], SPEEDS[speed], 100)
+        points = np.stack([tcp0, top + [0, 0, ABOVE], top - [0, 0, PRESS]])
+        cmds = continuous_plan(planner, env, points, qv, SPEEDS[speed])
         for q in cmds[1:]:
             env.step(np.r_[q, -1.].astype(np.float32))
         reach_end = len(env.rgb) - 1
@@ -320,7 +383,9 @@ def generate_dense(out, starts):
                                  first_contact=int(first[0]) if len(first) else None,
                                  peak_edge=float(c[:, 0].max()), peak_finger=float(c[:, 1].max()),
                                  peak_other=float(c[:, 2].max()), peak_nontarget=float(c[:, 3].max()),
-                                 reach_end=int(ep["reach_end"])))
+                                 reach_end=int(ep["reach_end"]),
+                                 contact_speed_cm_s=float(np.linalg.norm(ep["tcp_xyz"][first[0]] - ep["tcp_xyz"][first[0] - 1]) * 20 * 100)
+                                 if len(first) else None, peak_impulse=float(c[:, :3].sum(1).max())))
                 n += 1
             h.flush()
             print(f"layout {lay_id} R{si + 1} done ({n} episodes, {time.perf_counter() - t0:.0f}s)", flush=True)
@@ -351,6 +416,9 @@ def generate(out, jobs, starts, layout_fn=layout, n_layouts=N_LAYOUTS, kind="gri
                     g.attrs.update(pair_id=3 * lay_id + STARTS.index(si), layout_id=lay_id, start_id=si,
                                    item_id=ii, item=item, speed_id=vi, speed=speed, label=label,
                                    frames=len(ep["rgb"]), reach_end=ep["reach_end"])
+                    if kind == "interpolation":
+                        moved = INTERP[lay_id][1]
+                        g.attrs.update(moved_item=moved, target_is_moved=int(item == moved))
                     g.create_dataset("rgb", data=ep["rgb"], compression="gzip", compression_opts=4)
                     for k in ("qpos", "tcp_xyz", "object_xyz", "actions", "contact_impulses"):
                         g.create_dataset(k, data=ep[k])
@@ -363,12 +431,16 @@ def generate(out, jobs, starts, layout_fn=layout, n_layouts=N_LAYOUTS, kind="gri
                                      first_contact=int(first[0]) if len(first) else None,
                                      peak_edge=float(c[:, 0].max()), peak_finger=float(c[:, 1].max()),
                                      peak_other=float(c[:, 2].max()), peak_nontarget=float(c[:, 3].max()),
-                                     reach_end=int(ep["reach_end"])))
+                                     reach_end=int(ep["reach_end"]),
+                                     contact_speed_cm_s=float(np.linalg.norm(ep["tcp_xyz"][first[0]] - ep["tcp_xyz"][first[0] - 1]) * 20 * 100)
+                                     if len(first) else None,
+                                     peak_impulse=float(c[:, :3].sum(1).max())))
                     r = rows[-1]
                     print(f"[{n + 1}] layout {lay_id} R{si + 1} {item:11s} {speed} pain={label} "
                           f"contact@{r['first_contact']} reach_end={r['reach_end']} edge={r['peak_edge']:.3f} "
                           f"finger={r['peak_finger']:.3f} other={r['peak_other']:.3f} "
-                          f"NONTARGET={r['peak_nontarget']:.3f} {time.perf_counter() - t0:.0f}s", flush=True)
+                          f"NONTARGET={r['peak_nontarget']:.3f} v_contact={r['contact_speed_cm_s']} cm/s "
+                          f"{time.perf_counter() - t0:.0f}s", flush=True)
                     n += 1
                     h.flush()
     (out / "manifest.json").write_text(json.dumps(rows, indent=2))
