@@ -16,6 +16,7 @@ Reads only files written by the experiment scripts, so anyone with the outputs c
     06_cesn_vs_mlp.png          CESN vs MLP baseline (same inputs, same selection protocol): accuracy vs
                                 frames, pain episodes stopped in time, false alarms (test)
     07_training_cost.png        training cost CESN vs MLP: operations, CPU-seconds, GPU energy, whole selection
+    08_inversion_optimizers.png (speed task) inverting the context: enumeration vs optimisers vs simple methods
 <MM_OUT>/RESULTS.md             the key numbers as tables
 
     CLEAVER_MM_TASK=dense python -m CLEAVER_MM.analysis.three_figures
@@ -381,6 +382,66 @@ def fig_training_cost(c, out):
     save(fig, out / "07_training_cost.png")
 
 
+# categorical palette (reference instance, fixed order; validated adjacent pairs)
+PALETTE8 = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+
+
+def fig_inversion(rows, perc_err, out):
+    rows = [r for r in rows if r["split"] == "test"]
+    a = [r for r in rows if r["experiment"] == "A speed"]
+    methods = list(dict.fromkeys(r["method"] for r in a))
+    simple = [r for r in rows if r["experiment"] == "simple" and r["method"].startswith("ridge")]
+    fig, axes = plt.subplots(1, 3, figsize=(11, 3.0), gridspec_kw=dict(width_ratios=[1.25, 1, 1]))
+    ax = axes[0]
+    for i, mth in enumerate(methods):
+        rr = [r for r in a if r["method"] == mth]
+        ax.plot([int(r["n"]) for r in rr], [fnum(r["speed_mae_cms"]) for r in rr], "-o", color=PALETTE8[i], markersize=3,
+                lw=2 if mth == "grid25" else 1.5, label=mth + (" (deployed)" if mth == "grid25" else ""))
+    ax.plot([int(r["n"]) for r in simple], [fnum(r["speed_mae_cms"]) for r in simple], "--", color=NEUTRAL, lw=1.5,
+            label="ridge on proprioception (no inversion)")
+    ax.set_xscale("log")
+    ns = sorted({int(r["n"]) for r in a})
+    ax.set_xticks(ns, [str(n) for n in ns])
+    ax.minorticks_off()
+    ax.set_xlabel("observed steps")
+    ax.set_ylabel("speed error [cm/s]")
+    ax.set_title("A: speed only, estimation error", fontsize=9)
+    ax.legend(fontsize=6.5)
+    ax = axes[1]
+    at = [r for r in a if int(r["n"]) == 20]
+    y = np.arange(len(at))
+    vals = [1000 * fnum(r["seconds_per_episode"]) for r in at]
+    ax.barh(y, vals, color=[PALETTE8[methods.index(r["method"])] for r in at], height=0.6)
+    for yy, v, r in zip(y, vals, at):
+        ax.text(v, yy, f" {v:.1f} ms, {fnum(r['cesn_evals_per_episode']):.0f} evals", va="center", fontsize=7, color=TEXT2)
+    ax.set_yticks(y, [r["method"] for r in at])
+    ax.invert_yaxis()
+    ax.set_xlim(0, max(vals) * 1.9)
+    ax.grid(axis="y", visible=False)
+    ax.set_xlabel("time per episode [ms]")
+    ax.set_title("A: cost of one decision (20 steps)", fontsize=9)
+    ax = axes[2]
+    b = [r for r in rows if r["experiment"] == "B speed+XY" and int(r["n"]) == 45]
+    y = np.arange(len(b))
+    vals = [fnum(r["xy_err_mm"]) for r in b]
+    ax.barh(y, vals, color=PALETTE8[1], height=0.6)
+    for yy, v in zip(y, vals):
+        ax.text(v, yy, f" {v:.1f}", va="center", fontsize=7, color=TEXT2)
+    ax.axvline(perc_err, color=TEXT2, ls="--", lw=1)
+    ax.text(perc_err, -0.75, f" perception alone {perc_err:.1f} mm", fontsize=7, color=TEXT2)
+    ax.set_yticks(y, [r["method"] for r in b])
+    ax.invert_yaxis()
+    ax.set_xlim(0, max(vals) * 1.35)
+    ax.set_ylim(len(b) - 0.5, -1.0)
+    ax.grid(axis="y", visible=False)
+    ax.set_xlabel("target XY error after inversion [mm]")
+    ax.set_title("B: refining the XY too (45 steps)", fontsize=9)
+    fig.suptitle("Inverting the CESN context: enumeration vs gradient optimisers vs a simple regression (test)",
+                 x=0.01, ha="left", fontsize=10)
+    fig.tight_layout()
+    save(fig, out / "08_inversion_optimizers.png")
+
+
 # ------------------------------------------------------------------ summary
 def results_md(hist, summ, cross, g, sel, det, contact, mlp=None, cost=None):
     def tbl(header, rows):
@@ -467,6 +528,9 @@ def main():
     if (RES / "baseline_mlp" / "online.csv").exists():
         mlp = (read(RES / "baseline_mlp" / "history.csv"), mlp_online_summary(read(RES / "baseline_mlp" / "online.csv")))
         fig_cesn_vs_mlp(hist, summ, *mlp, ex)
+    inv = RES / "inversion_optimizers" / "results.csv"
+    if inv.exists():
+        fig_inversion(read(inv), json.loads((inv.parent / "perception_error_mm.json").read_text())["test"], ex)
     if (RES / "training_cost.json").exists():
         cost = json.loads((RES / "training_cost.json").read_text())
         fig_training_cost(cost, ex)

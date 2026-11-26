@@ -3,6 +3,7 @@
 Run from the repository root (conda env `esn`, CUDA). The task is chosen with CLEAVER_MM_TASK:
 
     CLEAVER_MM_TASK=dense  python -m CLEAVER_MM.reproduce      # main study: random layouts + interpolation test
+    CLEAVER_MM_TASK=speed  python -m CLEAVER_MM.reproduce      # continuous approach speed (novel speeds too)
     CLEAVER_MM_TASK=three  python -m CLEAVER_MM.reproduce      # triangle layouts, test layouts 7-8
     CLEAVER_MM_TASK=single python -m CLEAVER_MM.reproduce      # one object per episode (commit 8fa12b7)
     ... --force                      recompute stages whose outputs exist
@@ -18,6 +19,7 @@ Stages for three / dense (approximate time on an RTX 3090):
   evaluation      test once: accuracy vs frames, cross-modal, online stop                  ~3 min
   baseline_mlp    MLP on the same inputs, same CV selection protocol, test once            ~5 min
   training_cost   CESN vs MLP: operations, CPU-seconds, GPU energy (NVML), memory           ~10 min
+  inversion_optimizers  (speed task) enumeration vs golden/L-BFGS/Adam vs simple methods  ~10 min
   figures         <MM_OUT>/{dataset,experiments}/*.png and <MM_OUT>/RESULTS.md              <1 min
 Nothing is ever selected on test: every choice is made on validation or layout cross-validation.
 """
@@ -56,6 +58,10 @@ def three_stages(gifs):
     builder = "Data_makers.build_three_object_touch"
 
     def dataset():
+        if cfg.TASK == "speed":
+            py("Data_makers.build_speed_touch", "--dense")
+            py("Data_makers.build_speed_touch", "--interp")
+            return
         py(builder, *(["--dense"] if cfg.TASK == "dense" else []))
         if cfg.TEST_RGB:
             py(builder, "--interp")
@@ -74,7 +80,7 @@ def three_stages(gifs):
 
     data_out = [cfg.RGB] + ([cfg.TEST_RGB] if cfg.TEST_RGB else [])
     ae_out = [AE / "latents.h5"] + ([AE / "latents_interp.h5"] if cfg.TEST_RGB else [])
-    return {
+    stages = {
         "dataset": (dataset, data_out),
         "autoencoder": (autoencoder, ae_out),
         "diagnostics": (diagnostics, [cfg.MM_OUT / "dataset" / "ae_reconstruction" / cfg.AE_RUN / "gripper_offset_validation.csv"]),
@@ -85,6 +91,12 @@ def three_stages(gifs):
         "training_cost": (lambda: py("CLEAVER_MM.experiments.training_cost"), [RES / "training_cost.json"]),
         "figures": (lambda: py("CLEAVER_MM.analysis.three_figures"), [cfg.MM_OUT / "RESULTS.md"]),
     }
+    if cfg.TASK == "speed":  # the optimiser comparison needs a continuous context; figures come last
+        figures = stages.pop("figures")
+        stages["inversion_optimizers"] = (lambda: py("CLEAVER_MM.experiments.inversion_optimizers"),
+                                          [RES / "inversion_optimizers" / "results.csv"])
+        stages["figures"] = figures
+    return stages
 
 
 def main():

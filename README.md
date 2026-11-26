@@ -112,6 +112,19 @@ alarms, proprioception 59% / 0%, vision 0% / 26%. Training cost on the same 216 
 took 219 trainings (100.5 kJ GPU) against 15 for the CESN (3.2 kJ): one CESN fit (a ridge solve) serves
 all three observation modes, and the detector settings are chosen without refitting.
 
+## Continuous approach speed (`CLEAVER_MM_TASK=speed`, `Data_makers/build_speed_touch.py`)
+Cruise speed drawn in 4.5-13 cm/s, the brick hurts at >= 8.5 cm/s; bands 7-8 and 10.5-11.5 cm/s are
+never in training and the test uses 7.5 and 11 cm/s at the interpolation layouts. The speed context is
+one scalar and the inversion enumerates 3 objects x 25 speeds. With vision + proprioception the
+estimated speed is 7.44 / 11.20 cm/s for the 7.5 / 11 cm/s test episodes after 20 steps (MAE 0.41 cm/s),
+target and speed class right in 92% after 10 steps. The margin score failed near the threshold (brick
+stopped 50%); a posterior score P(pain) - P(safe), temperature chosen by CV, stops 100% of the painful
+test episodes with 0% false alarms (CV 90%).
+`experiments/inversion_optimizers.py`: grid, golden-section, random search, L-BFGS and Adam reach the
+same speed estimate (gradient methods 3-15x more costly); inverting the XY as well makes the position
+worse than perception alone (17-19 vs 7.5 mm). A ridge regression on proprioception estimates the speed
+as well as the CESN (but not the target).
+
 ## Negative results kept on record
 - Linear state head on the AE (`--state-weight --state-linear`): did not remove the gripper offset on
   the triangle layouts; the cause was position coverage, which the dense layouts fixed.

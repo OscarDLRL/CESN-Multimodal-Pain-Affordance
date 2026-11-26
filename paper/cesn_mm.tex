@@ -30,9 +30,10 @@
 \newcommand{\figOrBox}[3]{%
 \IfFileExists{\outdir/multimodal_dense_vel/dataset/#1}{\includegraphics[width=#2,height=#3,keepaspectratio]{\outdir/multimodal_dense_vel/dataset/#1}}{%
 \IfFileExists{\outdir/multimodal_dense_vel/experiments/#1}{\includegraphics[width=#2,height=#3,keepaspectratio]{\outdir/multimodal_dense_vel/experiments/#1}}{%
+\IfFileExists{\outdir/multimodal_speed_vel/experiments/#1}{\includegraphics[width=#2,height=#3,keepaspectratio]{\outdir/multimodal_speed_vel/experiments/#1}}{%
 \IfFileExists{\outdir/multimodal_dense/experiments/#1}{\includegraphics[width=#2,height=#3,keepaspectratio]{\outdir/multimodal_dense/experiments/#1}}{%
 \IfFileExists{paper_figures/#1}{\includegraphics[width=#2,height=#3,keepaspectratio]{paper_figures/#1}}{%
-\fbox{\parbox[c][#3][c]{0.95#2}{\centering \texttt{#1}\\[3pt]\TBD}}}}}}}
+\fbox{\parbox[c][#3][c]{0.95#2}{\centering \texttt{#1}\\[3pt]\TBD}}}}}}}}
 
 % ==================================================
 % SPACING SETTINGS
@@ -85,8 +86,9 @@ image therefore no longer identifies the outcome; the target must be inferred fr
 receives two modalities, vision (autoencoder latents) and proprioception (joint angles), and inverts its
 context over all (target object, speed) hypotheses. We evaluate generalisation to object positions never
 seen in training, compare against a fully connected network trained end-to-end on the same inputs, and
-measure the computational cost of training both. An extension to a continuous approach speed, inverted
-on a grid, is reported in Sec.~\ref{sec:speed}.
+measure the computational cost of training both. An extension to a continuous approach speed is
+reported in Sec.~\ref{sec:speed}, and the inversion is compared with gradient optimisers and simpler
+methods in Sec.~\ref{sec:optim}.
 
 % ==================================================
 \section{Dataset Generation}
@@ -486,12 +488,98 @@ Proprioception $\rightarrow$ vision & 0.11 / 0.31 & 1.09 / 0.94\\\bottomrule
 \label{sec:speed}
 In this extension the speed is the gripper's cruise speed, drawn continuously in 4.5--13\,cm/s, and the
 brick hurts at $v\geq8.5$\,cm/s. The speed context becomes one normalised scalar, and the inversion
-enumerates the three objects and a grid of 25 speeds (75 hypotheses evaluated in parallel); with a
-single continuous dimension, a grid is as cheap as a gradient optimiser and does not get stuck in local
-minima. Two speed bands (7--8 and 10.5--11.5\,cm/s) are excluded from training, and the test uses
-7.5 and 11\,cm/s at the interpolation layouts, so it measures novel positions and novel speeds together.
-Results: \TBD[: speed estimation error, accuracy, online stop, relation between planned and contact
-speed].
+enumerates the three objects and a grid of 25 speeds (75 hypotheses evaluated in parallel). Two speed
+bands (7--8 and 10.5--11.5\,cm/s) are excluded from training, and the test uses 7.5 and 11\,cm/s at
+the interpolation layouts, so it measures novel positions and novel speeds together (216 training and
+108 test episodes of 250 frames). In the training data the planned cruise speed correlates with the
+measured contact speed ($r=0.78$) and with the impact impulse ($r=0.66$); above the threshold the
+impact roughly doubles for every object (brick 0.336 vs.\ 0.180).
+
+The CESN interpolates the speed: with vision and proprioception, the estimated speed of the 7.5 and
+11\,cm/s test episodes is 7.44 and 11.20\,cm/s after 20 steps (mean absolute error 0.41\,cm/s), and
+target and speed class are both right in 92\,\% of the episodes after 10 steps and 98\,\% after 20,
+without a penalty for moved targets (Table~\ref{tab:speed}).
+
+\begin{table}[H]
+\centering
+\caption{Continuous speed, interpolation test (novel positions and speeds), vision + proprioception.}
+\label{tab:speed}
+\begin{tabular}{lcccc}
+\toprule
+Observed steps & 5 & 10 & 20 & 45\\\midrule
+Target and speed class (\%) & 45 & 92 & 98 & 100\\
+Speed MAE (cm/s) & 1.40 & 0.47 & 0.41 & 0.48\\
+Estimate at 7.5\,cm/s & 6.61 & 7.50 & 7.44 & 7.27\\
+Estimate at 11\,cm/s & 9.33 & 10.84 & 11.20 & 11.05\\\bottomrule
+\end{tabular}
+\end{table}
+
+The margin score of the categorical task failed here: the best painful and the best safe hypothesis
+are often the brick just above and just below 8.5\,cm/s, whose predictions are nearly identical, so the
+score stays near zero even when the estimate is far above the threshold. Only 50\,\% of the painful
+brick episodes were stopped, on validation and on test, although the brick's pain was classified
+correctly in every test episode after 20 steps. The detector therefore uses a posterior score,
+\begin{equation}
+a(n)=\sum_{h\in\mathrm{pain}}P_h-\sum_{h\in\mathrm{safe}}P_h,\qquad
+P_h\propto\exp\!\left(-L_h(n)/T\right),
+\end{equation}
+which sums the evidence of all hypotheses; $T$ was chosen by the same cross-validation as $\tau$, $K$
+and $w$ ($T=1$, the largest value of the grid; $w=0.25$, $\tau=0.6$, $K=5$). With it, every painful test
+episode was stopped before contact (cleaver and brick, moved and anchor targets) with no false alarms,
+the alarm coming at step 15 for fast reaches. Cross-validation gave 90\,\% and the validation layouts
+88.9\,\%, so 100\,\% on 54 painful test episodes is optimistic. The MLP baseline stopped 29.6\,\% with
+24.1\,\% false alarms. Long-horizon cross-modal prediction is again worse than the context-free mean.
+
+\subsection{Inverting the Context: Enumeration vs.\ Optimisers}
+\label{sec:optim}
+We compared ways of solving $\hat h=\arg\min_h L_h(n)$ on the continuous-speed task, with the loss of
+the frozen detector (Table~\ref{tab:optim}, Fig.~\ref{fig:optim}): the deployed grid of 25 speeds, a
+coarse grid of 5, 25 random speeds, golden-section search (derivative-free, bounded, 14 iterations),
+and gradient descent through the CESN with L-BFGS (three restarts) and Adam (60 steps), the speed being
+bounded by $\tanh$. All are applied to each of the three objects. With one continuous parameter, all
+methods except the coarse grid reach the same answer; the gradient methods cost 3--15 times more CESN
+evaluations and time. Golden-section search is the most efficient, and the deployed grid, which also
+provides the posterior score, is almost as good.
+
+\begin{table}[H]
+\centering
+\caption{Inverting the speed (test, 20 observed steps): target accuracy, speed MAE, CESN sequence
+evaluations and time per episode.}
+\label{tab:optim}
+\begin{tabular}{lcccc}
+\toprule
+Method & Target (\%) & MAE (cm/s) & Evals & ms\\\midrule
+Grid, 25 speeds (deployed) & 98.1 & 0.42 & 75 & 0.7\\
+Grid, 5 speeds & 98.1 & 0.67 & 15 & 0.2\\
+Random, 25 speeds & 98.1 & 0.46 & 75 & 0.7\\
+Golden-section & 98.1 & \textbf{0.40} & 48 & 0.6\\
+L-BFGS, 3 restarts & 98.1 & \textbf{0.40} & 225 & 4.4\\
+Adam & 98.1 & 0.42 & 183 & 3.9\\
+Ridge on proprioception (no inversion) & -- & \textbf{0.40} & -- & --\\\bottomrule
+\end{tabular}
+\end{table}
+
+Inverting the target position as well (speed plus an XY correction within $\pm2.5$\,cm, three
+parameters per object; grid $9\times5\times5$, 225 random samples, L-BFGS, Adam) left target and speed
+unchanged but moved the position away from the truth: 17--19\,mm after 45 steps against 7.5\,mm for
+perception alone, with every method. The loss barely constrains centimetre-scale XY offsets, so the
+position is taken from perception and not inverted.
+
+Simpler methods without inversion are competitive on parts of the problem. A ridge regression of the
+speed on the proprioceptive prefix estimates it as well as the CESN after 20 steps (0.40\,cm/s) and
+better after 5 (0.57 vs.\ 1.48\,cm/s), but it does not identify the target. A nearest neighbour
+identifies the target more often early (70\,\% vs.\ 61\,\% after 5 steps) and less often later
+(92.6\,\% vs.\ 100\,\% after 45), with a worse speed estimate (about 1\,cm/s). Estimating the speed
+alone does not justify the CESN; inferring target, speed and pain jointly at novel positions, while
+generating the expected observations, does, and enumeration is the right way to invert it.
+
+\begin{figure}[H]
+\centering
+\figOrBox{08_inversion_optimizers.png}{\columnwidth}{1.10in}
+\caption{Inverting the CESN context: speed error and cost per method (A); target XY error when the
+position is inverted too (B).}
+\label{fig:optim}
+\end{figure}
 
 % ==================================================
 \subsection{Limitations}
@@ -509,9 +597,12 @@ visible objects is touched and at what speed. Inverting the CESN context over (t
 hypotheses with vision and proprioception stopped every painful approach in the interpolation test,
 including at object positions never seen in training, with no false alarms and about 48 steps before
 contact on fast reaches. A fully connected network on the same inputs did not generalise to the novel
-positions and cost 31 times more GPU energy to select and train. Remaining work: closed-loop execution
-with the three objects, the continuous-speed results, multiple seeds, and a two-time-scale reservoir for
-long-horizon prediction. \TBD[: final summary after these results]
+positions and cost 31 times more GPU energy to select and train. With a continuous approach speed the
+CESN estimated unseen speeds within about 0.4\,cm/s; a posterior pain score was needed to turn this
+into reliable stops near the threshold. Enumerating the hypotheses was as accurate as gradient
+optimisers at a fraction of their cost. Remaining work: closed-loop execution with the three objects,
+multiple seeds, and a two-time-scale reservoir for long-horizon prediction. \TBD[: final summary after
+these results]
 
 \section*{Code Availability}
 Source code, data-generation scripts and evaluation scripts: \TBD[: repository URL], branch
