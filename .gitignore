@@ -1,0 +1,20 @@
+__pycache__/
+*.py[cod]
+.vscode/
+.idea/
+# data and models (datasets/ is a symlink to the original project)
+/datasets
+*.h5
+*.hdf5
+*.npy
+*.npz
+*.pt
+*.pth
+*.ckpt
+*.gif
+*.mp4
+*.log
+*.tmp
+# generated outputs: only the final figures/results are versioned
+/CLEAVER_MM/outputs/*
+!/CLEAVER_MM/outputs/final/
