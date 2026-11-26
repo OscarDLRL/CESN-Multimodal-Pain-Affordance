@@ -6,7 +6,17 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / "CLEAVER_MM"
 OUT = BASE / "outputs"
 
-RGB = ROOT / "datasets" / "cleaver_extended_workspace_162_complete" / "cleaver_same_goal_162.h5"
+# Multimodal dataset: 3 objects x 2 approach speeds (Data_makers/build_multiobject_touch.py)
+RGB = ROOT / "datasets" / "multiobject_touch_162" / "multiobject_touch.h5"
+LEGACY_RGB = ROOT / "datasets" / "cleaver_extended_workspace_162_complete" / "cleaver_same_goal_162.h5"
+ITEMS = ("cleaver", "rubiks_cube", "foam_brick")
+SPEEDS = ("slow", "fast")
+PROPRIO_DIM = 7  # arm joint angles
+
+
+def pain_rule(item_id, speed_id):
+    """cleaver -> always | cube -> only if fast | foam -> never."""
+    return int(item_id == 0 or (item_id == 1 and speed_id == 1))
 OFFGRID = ROOT / "datasets" / "cleaver_offgrid_48" / "cleaver_same_goal_162.h5"
 OFFGRID_PLAN = OFFGRID.parent / "plan.json"  # 4 off-grid cleaver positions x 6 robot starts
 
@@ -45,7 +55,7 @@ RIDGE = 30.0
 SEED = 42
 
 # ---------------------------------------------------------------- online detector (frozen before test)
-AE_RUN = "v6_ref1"
+AE_RUN = "v6_mm"
 OBS_EVERY = 5        # camera/AE observation every 5 control steps (4 Hz at 20 Hz control)
 DETECT_TAU = 0.1     # PAIN score threshold, chosen on CV (100% detection, 0% false alarms)
 DETECT_CONSECUTIVE = 2

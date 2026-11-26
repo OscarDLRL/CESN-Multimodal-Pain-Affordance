@@ -33,8 +33,9 @@ def split_keys(path=cfg.RGB):
             for name, ids in groups.items():
                 if pair in ids:
                     out[name].append(key)
-    assert set(labels) == set.union(*groups.values()), "split does not cover the dataset"
-    assert all(sorted(v) == [0, 1] for v in labels.values()), "every pair needs one SAFE and one PAIN"
+    assert set(labels) <= set.union(*groups.values()), "dataset has pairs outside the split"
+    assert all(out[k] for k in out), "every split needs trajectories"
+    assert all(set(v) == {0, 1} for v in labels.values()), "every pair needs SAFE and PAIN episodes"
     return out
 
 

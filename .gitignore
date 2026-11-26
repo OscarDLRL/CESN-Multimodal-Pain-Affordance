@@ -3,7 +3,9 @@ __pycache__/
 .vscode/
 .idea/
 # data and models (datasets/ is a symlink to the original project)
-/datasets
+/datasets/*
+!/datasets/multiobject_touch_162/
+/datasets/multiobject_touch_162/*.h5
 *.h5
 *.hdf5
 *.npy

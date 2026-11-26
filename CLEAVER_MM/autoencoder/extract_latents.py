@@ -17,8 +17,8 @@ from CLEAVER_MM import config as cfg
 from CLEAVER_MM import data
 from CLEAVER_MM.autoencoder.model import load_checkpoint
 
-STATIC_FIELDS = ("target_world", "prepared_tcp", "knife_xy", "start_offset_xy")
-PER_FRAME_FIELDS = ("contact_impulses",)
+STATIC_FIELDS = ("target_world", "prepared_tcp", "knife_xy", "start_offset_xy", "requested_start_xyz")
+PER_FRAME_FIELDS = ("contact_impulses", "qpos", "tcp_xyz")
 
 
 @torch.no_grad()
