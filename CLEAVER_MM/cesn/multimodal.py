@@ -19,6 +19,13 @@ from CLEAVER_MM import config as cfg
 NV, NP = cfg.DYNAMIC_LATENT_DIM, cfg.PROPRIO_DIM
 
 
+def proprio(q):
+    """[T, 7] joint angles -> [T, NP]: angles, plus backward differences if cfg.PROPRIO_VEL."""
+    if not cfg.PROPRIO_VEL:
+        return q
+    return np.concatenate([q, np.diff(q, axis=0, prepend=q[:1])], 1)
+
+
 def load(path):
     rows = []
     with h5py.File(path, "r") as f:
@@ -32,7 +39,7 @@ def load(path):
                              start=int(g.attrs["start_id"]), item=int(g.attrs["item_id"]),
                              speed=int(g.attrs["speed_id"]), label=int(g.attrs["pain_label"]),
                              static=np.asarray(g["z_static"], np.float32), z=np.asarray(g["z_dynamic"], np.float32),
-                             q=np.asarray(g["qpos"], np.float32)[:, :NP], xy=np.asarray(g["target_world"], np.float32)[:2],
+                             q=proprio(np.asarray(g["qpos"], np.float32)[:, :7]), xy=np.asarray(g["target_world"], np.float32)[:2],
                              contact=int(hit[0]) if len(hit) else cfg.SEQ_LEN,
                              moved=int(g.attrs.get("target_is_moved", -1))))
     return rows

@@ -1,0 +1,33 @@
+{
+  "signal": "white",
+  "per_mode": {
+    "vision": {
+      "tau": 0.4,
+      "k": 2,
+      "w_v": 0.5,
+      "cv_detect": 87.3015873015873,
+      "cv_false_alarm": 0.0,
+      "cv_lead": 34.0,
+      "cv_early_acc": 36.50793650793651
+    },
+    "proprio": {
+      "tau": 0.2,
+      "k": 3,
+      "w_v": 0.5,
+      "cv_detect": 100.0,
+      "cv_false_alarm": 0.0,
+      "cv_lead": 53.0,
+      "cv_early_acc": 62.962962962962955
+    },
+    "vision+proprio": {
+      "tau": 0.2,
+      "k": 3,
+      "w_v": 0.25,
+      "cv_detect": 100.0,
+      "cv_false_alarm": 0.0,
+      "cv_lead": 53.0,
+      "cv_early_acc": 62.3015873015873
+    }
+  },
+  "criterion": "leave-one-layout-out CV on train+validation: false alarms == 0, then max detection in time, then max lead, then early accuracy; whitened likelihood; vision+proprio fusion weight w_v chosen among W_VISION by the same criterion"
+}

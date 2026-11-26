@@ -16,6 +16,8 @@ Stages for three / dense (approximate time on an RTX 3090):
   selection       CESN leak / proprioceptive gain, VALIDATION only                          ~3 min
   early_decision  whitened inversion + detector tau/K by layout cross-validation            ~5-10 min
   evaluation      test once: accuracy vs frames, cross-modal, online stop                  ~3 min
+  baseline_mlp    MLP on the same inputs, same CV selection protocol, test once            ~5 min
+  training_cost   CESN vs MLP: operations, CPU-seconds, GPU energy (NVML), memory           ~10 min
   figures         <MM_OUT>/{dataset,experiments}/*.png and <MM_OUT>/RESULTS.md              <1 min
 Nothing is ever selected on test: every choice is made on validation or layout cross-validation.
 """
@@ -79,6 +81,8 @@ def three_stages(gifs):
         "selection": (lambda: py("CLEAVER_MM.experiments.three_selection"), [RES / "selection.json"]),
         "early_decision": (lambda: py("CLEAVER_MM.experiments.early_decision_cv"), [RES / "early_decision" / "detector_selected.json"]),
         "evaluation": (lambda: py("CLEAVER_MM.experiments.three_evaluation"), [RES / "online.csv"]),
+        "baseline_mlp": (lambda: py("CLEAVER_MM.experiments.baseline_mlp"), [RES / "baseline_mlp" / "online.csv"]),
+        "training_cost": (lambda: py("CLEAVER_MM.experiments.training_cost"), [RES / "training_cost.json"]),
         "figures": (lambda: py("CLEAVER_MM.analysis.three_figures"), [cfg.MM_OUT / "RESULTS.md"]),
     }
 

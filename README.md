@@ -39,10 +39,13 @@ and the interpolation layouts were fixed before any result.
   inversion of the known camera geometry. It does not say which object is the target.
 - **Autoencoder V6** (`autoencoder/`): static (128) + dynamic (128) latents, reference = frame 1.
 - **Two-modality CESN** (`cesn/multimodal.py`): context [object, speed, z_static, XY of that object];
-  feedback and outputs for vision (z_dynamic, every 5 frames) and proprioception (7 joints, every frame).
+  feedback and outputs for vision (z_dynamic, every 5 frames) and proprioception (7 joint angles plus
+  their backward differences q_t - q_{t-1}, every frame; computed only from angles already read, switch
+  `CLEAVER_MM_PROPRIO_VEL=0` to drop the differences).
 - **Inversion over 6 hypotheses** (target object x speed): each hypothesis runs with its own context;
   the prefix prediction error, whitened by the per-step residual variance measured on training data,
-  selects the hypothesis. Pain = rule(target, speed).
+  selects the hypothesis. With both modalities the loss is w * vision + (1 - w) * proprioception, w chosen
+  by cross-validation. Pain = rule(target, speed).
 - **Online detector**: pain score = (best safe loss - best pain loss) / sum; alarm after K consecutive
   decisions above tau. tau and K per modality are chosen by layout cross-validation (0 false alarms
   first, then maximal detection).
@@ -61,10 +64,12 @@ CLEAVER_MM_TASK=three python -m CLEAVER_MM.reproduce          # triangle-layout 
 ```
 
 Stages: `dataset` -> `autoencoder` -> `diagnostics` -> `selection` -> `early_decision` -> `evaluation`
--> `figures` (about 50 min in total on an RTX 3090; `--gifs` adds AE reconstruction GIFs). A stage is
+-> `baseline_mlp` -> `training_cost` -> `figures` (about 70 min in total on an RTX 3090; `--gifs` adds AE
+reconstruction GIFs). A stage is
 skipped when its outputs exist unless `--force` is given.
 
-Outputs, per task, in `CLEAVER_MM/outputs/final/multimodal_<task>/`:
+Outputs, per task, in `CLEAVER_MM/outputs/final/multimodal_<task>_vel/` (`multimodal_<task>/` holds the
+same study without joint-velocity proprioception, `CLEAVER_MM_PROPRIO_VEL=0`):
 
 | file | content |
 |---|---|
@@ -77,26 +82,35 @@ Outputs, per task, in `CLEAVER_MM/outputs/final/multimodal_<task>/`:
 | `experiments/03_early_decision_cv.png` | plain vs whitened inversion under layout cross-validation |
 | `experiments/04_online_stop.png` | online stop on test: stopped in time, false alarms, alarm step |
 | `experiments/05_ae_gripper_offset.png` | reconstructed vs real gripper position (validation) per AE run |
+| `experiments/06_cesn_vs_mlp.png` | CESN vs an MLP baseline on the same inputs and selection protocol |
+| `experiments/07_training_cost.png` | training cost CESN vs MLP: operations, CPU-seconds, GPU energy |
 | `results/*.csv`, `results/*.json` | raw numbers behind every figure (selection, CV, history, online, cross-modal) |
 
 Individual scripts (all honour `CLEAVER_MM_TASK`): `experiments/three_selection.py`,
-`experiments/early_decision_cv.py`, `experiments/three_evaluation.py`, `analysis/three_figures.py`,
+`experiments/early_decision_cv.py`, `experiments/three_evaluation.py`, `experiments/baseline_mlp.py`,
+`experiments/training_cost.py`, `analysis/three_figures.py`,
 `analysis/gripper_offset.py`, `analysis/reconstruction_gifs.py`.
 
 ## Main results (`dense`, interpolation test, 108 episodes) - full tables in `RESULTS.md`
 | observed | pain stopped in time | target moved / anchor | false alarms | median alarm step, fast pain (contact ~58) |
 |---|---|---|---|---|
-| vision (every 5 frames) | 87.0% | 88.9% / 86.1% | 1.9% | 25 |
-| proprioception | 96.3% | 100% / 94.4% | 3.7% | 18 |
-| **vision + proprioception** | **98.1%** | 100% / 97.2% | **0%** | **13.5** |
+| vision (every 5 frames) | 59.3% | 38.9% / 69.4% | 0% | 40 |
+| proprioception (angles + differences) | 98.1% | 94.4% / 100% | 0% | 7 |
+| **vision + proprioception** | **100%** | 100% / 100% | **0%** | **10** |
 
-- Novel object positions are handled as well as seen ones: with vision + proprioception the target and
-  speed are both right in 81% (moved) / 78% (anchor) of the episodes after 20 frames and 100% / 97%
-  after 45.
-- The single miss is a slow approach to the cleaver (anchor position) that never raised an alarm.
-- Cross-modal prediction beyond the observed 30 frames beats the context-free mean (vision -> joints
-  NRMSE 0.55 vs 0.78; joints -> vision 0.82 vs 0.94).
+- Novel object positions are handled as well as seen ones with vision + proprioception (target and
+  speed both right in 100% / 99% of the episodes after 45 frames, moved / anchor).
+- Joint-velocity proprioception plus a cross-validated fusion weight (vision 0.1) raised early
+  identification from 17% to 61% after 5 frames; vision alone got worse (87% -> 59% stopped in time)
+  and long-horizon cross-modal prediction is no longer better than the context-free mean.
 - AE (validation): reconstructed gripper within 1 pixel (~4 mm) of the real one in the contact phase.
+
+**Baseline: MLP** on the same inputs (last W steps flattened + object positions; W, epochs and weight
+decay chosen with the detector by the same CV): vision + proprioception stops 37% in time with 20% false
+alarms, proprioception 59% / 0%, vision 0% / 26%. Training cost on the same 216 episodes: the MLP needs
+92x the operations, 19x the CPU-seconds and 2.1x the GPU energy per training, and its whole selection
+took 219 trainings (100.5 kJ GPU) against 15 for the CESN (3.2 kJ): one CESN fit (a ridge solve) serves
+all three observation modes, and the detector settings are chosen without refitting.
 
 ## Negative results kept on record
 - Linear state head on the AE (`--state-weight --state-linear`): did not remove the gripper offset on
@@ -104,9 +118,10 @@ Individual scripts (all honour `CLEAVER_MM_TASK`): `experiments/three_selection.
 - Discriminative readout on the reservoir states: target accuracy at chance under layout CV (a linear
   readout cannot map "moves towards wherever object X is").
 - Reservoir warm-up before t = 0: lowers early accuracy (75% -> 60% at 10 frames).
-- The CESN is much slower than a nearest neighbour on the raw prefix at identifying target and speed
-  (vision + proprioception: 50% vs 84-99% after 10 frames); its value is the generative, cross-modal
-  and closed-loop part, and early inference is the main open problem.
+- A nearest neighbour on the raw proprioceptive prefix (with differences) identifies target and speed
+  at 100% from frame 3, far earlier than the CESN (41%); trajectories are very regular (3 robot starts,
+  straight reaches). The CESN's value over it is the generative / cross-modal / closed-loop part; over a
+  trained MLP it is generalisation to novel positions with little data, at a fraction of the cost.
 - First version of the trajectory (two segments, each starting and ending at rest) stopped above the
   object and touched at ~0 speed, so "fast" did not hit harder; replaced (datasets `*_trajv1`, commit
   e0b96ac). With it, long-horizon cross-modal prediction was worse than the context-free mean.

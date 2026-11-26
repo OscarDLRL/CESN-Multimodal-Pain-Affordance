@@ -18,7 +18,10 @@ assert TASK in ("dense", "three", "single"), TASK
 TEST_RGB = None  # separate test dataset (dense task only)
 LEGACY_RGB = ROOT / "datasets" / "cleaver_extended_workspace_162_complete" / "cleaver_same_goal_162.h5"
 SPEEDS = ("slow", "fast")
-PROPRIO_DIM = 7  # arm joint angles
+# Proprioception = 7 arm joint angles; with CLEAVER_MM_PROPRIO_VEL=1 also their backward difference
+# q_t - q_{t-1} (0 at the first step): computed only from angles already read, no new information.
+PROPRIO_VEL = os.environ.get("CLEAVER_MM_PROPRIO_VEL", "1") == "1"  # chosen by layout CV (on by default)
+PROPRIO_DIM = 14 if PROPRIO_VEL else 7
 if TASK == "dense":
     # train/validation: 36 random layouts over the workspace; test: interpolation set (unseen positions
     # inside the training range), see Data_makers/build_three_object_touch.py --dense / --interp
@@ -40,6 +43,8 @@ else:
     SPLIT_FILE = BASE / "split.json"
     AE_RUN = "v6_mm"
     MM_OUT = OUT / "final" / "multimodal"
+if PROPRIO_VEL:
+    MM_OUT = MM_OUT.with_name(MM_OUT.name + "_vel")
 MM_RESULTS = MM_OUT / "results"
 
 

@@ -34,6 +34,7 @@ NV, NP = mm.NV, mm.NP
 # is"), speed only after 30-60 steps. Kept for reference, off by default.
 DISC = False
 SIGNAL = "white"  # the detector frozen for evaluation (whitened generative inversion)
+W_VISION = [0.1, 0.25, 0.5, 0.75]  # fusion weight of the vision loss (vision + proprio), chosen by CV
 RULE = np.array([[cfg.pain_rule(i, s) for s in range(2)] for i in range(len(cfg.ITEMS))], bool)
 
 
@@ -64,8 +65,8 @@ def residual_var(m, d, xyn_true, mode, T=T_MAX, floor=1e-3):
 
 
 @torch.no_grad()
-def gen_losses(m, d, xyn, mode, T=T_MAX, var=None):
-    """[B, T, I, 2] prefix losses for every prefix length n = 1..T (index n-1).
+def gen_parts(m, d, xyn, mode, T=T_MAX, var=None):
+    """Per-modality cumulative prefix losses (vision, proprio; None if not observed), each [I*2*B, T].
     var [T, NV+NP]: if given, squared errors are divided by it (whitened, likelihood-like)."""
     B, I = len(d["keys"]), len(cfg.ITEMS)
     item = torch.arange(I, device=m.device).repeat_interleave(2 * B)
@@ -76,17 +77,27 @@ def gen_losses(m, d, xyn, mode, T=T_MAX, var=None):
     zo = d["zn"][:, :T].repeat(2 * I, 1, 1)
     qo = d["qn"][:, :T].repeat(2 * I, 1, 1)
     y = m.run(c, T, zo if obs_v else None, qo if obs_p else None, cfg.OBS_EVERY, 1)
-    loss, k = 0, 0
     t = torch.arange(T, device=m.device)
     w = (1 / var) if var is not None else torch.ones(T, NV + NP, device=m.device)
+    ev = ep = None
     if obs_v:
         seen = (t % cfg.OBS_EVERY == 0).float()
-        e = (((y[:, :, :NV] - zo).square() * w[:, :NV]).mean(2) * seen).cumsum(1) / seen.cumsum(0).clamp(min=1)
-        loss, k = loss + e, k + 1
+        ev = (((y[:, :, :NV] - zo).square() * w[:, :NV]).mean(2) * seen).cumsum(1) / seen.cumsum(0).clamp(min=1)
     if obs_p:
-        e = ((y[:, :, NV:] - qo).square() * w[:, NV:]).mean(2).cumsum(1) / (t + 1).float()
-        loss, k = loss + e, k + 1
-    return (loss / k).view(I, 2, B, T).permute(2, 3, 0, 1)
+        ep = ((y[:, :, NV:] - qo).square() * w[:, NV:]).mean(2).cumsum(1) / (t + 1).float()
+    return ev, ep, (I, B, T)
+
+
+def combine(parts, w_v=0.5):
+    """[B, T, I, 2] prefix losses; with both modalities: w_v * vision + (1 - w_v) * proprio."""
+    ev, ep, (I, B, T) = parts
+    loss = ep if ev is None else ev if ep is None else w_v * ev + (1 - w_v) * ep
+    return loss.view(I, 2, B, T).permute(2, 3, 0, 1)
+
+
+def gen_losses(m, d, xyn, mode, T=T_MAX, var=None, w_v=0.5):
+    """[B, T, I, 2] prefix losses for every prefix length n = 1..T (index n-1)."""
+    return combine(gen_parts(m, d, xyn, mode, T, var), w_v)
 
 
 def gen_score(L):
@@ -188,8 +199,10 @@ def main():
         xyn_tr_true = xyn_tr[torch.arange(len(tr["keys"])), torch.as_tensor(tr["item"], device=device)]
         for mode in mm.MODES:
             cls_g, sc_g = gen_score(gen_losses(m, va, xyn_va, mode))
-            cls_w, sc_w = gen_score(gen_losses(m, va, xyn_va, mode, var=residual_var(m, tr, xyn_tr_true, mode)))
-            signals = [("gen", cls_g, sc_g), ("white", cls_w, sc_w)]
+            parts = gen_parts(m, va, xyn_va, mode, var=residual_var(m, tr, xyn_tr_true, mode))
+            signals = [("gen", cls_g, sc_g), ("white", *gen_score(combine(parts)))]
+            if mode == "vision+proprio":  # fusion weight of vision, chosen by this CV
+                signals += [(f"white_wv{w}", *gen_score(combine(parts, w))) for w in W_VISION if w != 0.5]
             if DISC:
                 dsc = Discriminative(m)
                 dsc.fit(tr, xyn_tr, mode)
@@ -223,6 +236,8 @@ def main():
     for name in sorted({k[0] for k in collected}):
         for mode in mm.MODES:
             cand = [r for r in det_rows if r["signal"] == name and r["mode"] == mode]
+            if not cand:
+                continue
             cur = next((r for r in cand if r["tau"] == cfg.DETECT_TAU and r["k"] == cfg.DETECT_CONSECUTIVE), None)
             ok = sorted([r for r in cand if r["false_alarm"] == 0], key=lambda r: (-r["detect_in_time"], -(r["median_lead"] or 0)))
             b = ok[0] if ok else min(cand, key=lambda r: (r["false_alarm"], -r["detect_in_time"]))
@@ -231,11 +246,20 @@ def main():
                       f"FA {cur['false_alarm']:.0f}%")
             print(f"  {name:4s} {mode:15s} best tau={b['tau']} K={b['k']}: detect {b['detect_in_time']:.0f}% FA {b['false_alarm']:.0f}% "
                   f"lead {b['median_lead']} | fast-pain alarm step {b['median_alarm_fast_pain']}", flush=True)
-            if name == SIGNAL:
-                chosen[mode] = dict(tau=b["tau"], k=b["k"], cv_detect=b["detect_in_time"], cv_false_alarm=b["false_alarm"])
+    early = {(r["signal"], r["mode"]): np.mean([r[f"n{n}"] for n in (2, 3, 5, 10, 15, 20)]) for r in acc_rows}
+    for mode in mm.MODES:
+        cand = [r for r in det_rows if r["mode"] == mode and (r["signal"] == SIGNAL or r["signal"].startswith(SIGNAL + "_wv"))]
+        ok = [r for r in cand if r["false_alarm"] == 0] or cand
+        b = max(ok, key=lambda r: (-r["false_alarm"], r["detect_in_time"], r["median_lead"] or 0, early[(r["signal"], mode)]))
+        w_v = float(b["signal"].split("_wv")[1]) if "_wv" in b["signal"] else 0.5
+        chosen[mode] = dict(tau=b["tau"], k=b["k"], w_v=w_v, cv_detect=b["detect_in_time"], cv_false_alarm=b["false_alarm"],
+                            cv_lead=b["median_lead"], cv_early_acc=early[(b["signal"], mode)])
+        print(f"CHOSEN {mode:15s} w_v={w_v} tau={b['tau']} K={b['k']}: detect {b['detect_in_time']:.0f}% FA {b['false_alarm']:.0f}% "
+              f"lead {b['median_lead']} | early joint acc (n2..20) {early[(b['signal'], mode)]:.1f}%", flush=True)
     (OUT / "detector_selected.json").write_text(json.dumps(dict(
         signal=SIGNAL, per_mode=chosen, criterion="leave-one-layout-out CV on train+validation: false alarms == 0, "
-        "then max detection in time, then max lead; signal fixed a priori to the whitened likelihood"), indent=2))
+        "then max detection in time, then max lead, then early accuracy; whitened likelihood; vision+proprio fusion "
+        "weight w_v chosen among W_VISION by the same criterion"), indent=2))
     print("saved", OUT / "detector_selected.json", flush=True)
 
 

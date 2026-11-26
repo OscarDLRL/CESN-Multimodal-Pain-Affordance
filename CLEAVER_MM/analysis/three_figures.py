@@ -13,6 +13,9 @@ Reads only files written by the experiment scripts, so anyone with the outputs c
     03_early_decision_cv.png    layout-CV accuracy: plain vs whitened inversion (vision + proprioception)
     04_online_stop.png          online stop on test: stopped in time, false alarms, alarm step
     05_ae_gripper_offset.png    shift of the reconstructed gripper vs the real one (validation), per AE run
+    06_cesn_vs_mlp.png          CESN vs MLP baseline (same inputs, same selection protocol): accuracy vs
+                                frames, pain episodes stopped in time, false alarms (test)
+    07_training_cost.png        training cost CESN vs MLP: operations, CPU-seconds, GPU energy, whole selection
 <MM_OUT>/RESULTS.md             the key numbers as tables
 
     CLEAVER_MM_TASK=dense python -m CLEAVER_MM.analysis.three_figures
@@ -308,8 +311,78 @@ def fig_gripper(g, out):
     save(fig, out / "05_ae_gripper_offset.png")
 
 
+def mlp_online_summary(on):
+    rows = []
+    for mode in MODES:
+        rr = [r for r in on if r["mode"] == mode]
+        p, s_ = [r for r in rr if int(r["pain"])], [r for r in rr if not int(r["pain"])]
+        rows.append(dict(mode=mode, stopped=100 * np.mean([int(r["stopped"]) for r in p]),
+                         false_alarms=100 * np.mean([r["alarm"] != "" for r in s_])))
+    return rows
+
+
+def fig_cesn_vs_mlp(hist, summ, mlp_hist, mlp_summ, out):
+    method = {"CESN": SERIES[0], "MLP": SERIES[1]}
+    fig, axes = plt.subplots(1, 3, figsize=(11, 3.2), gridspec_kw=dict(width_ratios=[1.3, 1, 1]))
+    ax = axes[0]
+    for mode, ls in (("vision+proprio", "-"), ("proprio", ":")):
+        for name, rows, color in (("CESN", hist, method["CESN"]), ("MLP", mlp_hist, method["MLP"])):
+            rr = [r for r in rows if r["mode"] == mode]
+            ax.plot([int(r["frames"]) for r in rr], [fnum(r["joint_acc"]) for r in rr], ls, color=color, marker="o", markersize=3,
+                    lw=2 if ls == "-" else 1.5, label=f"{name}, {MODES[mode]}")
+    ax.axvline(FAST_CONTACT, color=NEUTRAL, ls="--", lw=1)
+    ax.set_xscale("log")
+    ax.set_ylim(0, 103)
+    ax.set_xlabel("observed frames")
+    ax.set_ylabel("target AND speed correct [%]")
+    ax.set_title("accuracy on test", fontsize=9)
+    ax.legend(fontsize=6.5, loc="upper left")
+    y = np.arange(len(MODES))
+    for ax, key, title in ((axes[1], "stopped", "pain episodes stopped in time [%]"), (axes[2], "false_alarms", "no-pain episodes stopped [%]")):
+        for j, (name, rows) in enumerate((("CESN", summ), ("MLP", mlp_summ))):
+            vals = [next(r[key] for r in rows if r["mode"] == m) for m in MODES]
+            bars = ax.barh(y + (j - 0.5) * 0.38, vals, 0.36, color=method[name], label=name)
+            for b, v in zip(bars, vals):
+                ax.text(v, b.get_y() + b.get_height() / 2, f" {v:.0f}%", va="center", fontsize=7, color=TEXT2)
+        ax.set_xlim(0, 115)
+        ax.set_title(title, fontsize=9)
+        ax.grid(axis="y", visible=False)
+    axes[1].set_yticks(y, [MODES[m] for m in MODES])
+    axes[1].invert_yaxis()
+    axes[2].set_yticks(y, [])
+    axes[2].invert_yaxis()
+    axes[2].legend(fontsize=7, loc="lower right")
+    fig.suptitle("CESN vs a fully connected network (MLP) on the same inputs, same selection protocol, test set",
+                 x=0.01, ha="left", fontsize=10)
+    fig.tight_layout()
+    save(fig, out / "06_cesn_vs_mlp.png")
+
+
+def fig_training_cost(c, out):
+    by = {(r["method"], r["device"]): r for r in c["resources"]}
+    b = c["selection_budget"]
+    panels = [("operations per training [GMAC]", c["macs"]["cesn_total"] / 1e9, c["macs"]["mlp_total"] / 1e9, "{:.0f}"),
+              ("CPU-seconds per training (on CPU)", by[("cesn", "cpu")]["cpu_seconds"], by[("mlp", "cpu")]["cpu_seconds"], "{:.0f}"),
+              ("GPU energy per training [J]", by[("cesn", "cuda")]["gpu_energy_j"], by[("mlp", "cuda")]["gpu_energy_j"], "{:.0f}"),
+              (f"GPU energy, whole selection [kJ]\n({b['cesn_fits']} vs {b['mlp_fits']} trainings)",
+               b["cesn_fits"] * by[("cesn", "cuda")]["gpu_energy_j"] / 1000, b["mlp_fits"] * by[("mlp", "cuda")]["gpu_energy_j"] / 1000, "{:.1f}")]
+    fig, axes = plt.subplots(1, 4, figsize=(11, 2.8))
+    for ax, (title, a, m, fmt) in zip(axes, panels):
+        bars = ax.bar([0, 1], [a, m], 0.6, color=[SERIES[0], SERIES[1]])
+        for bar, v in zip(bars, (a, m)):
+            ax.text(bar.get_x() + bar.get_width() / 2, v, fmt.format(v), ha="center", va="bottom", fontsize=7, color=TEXT2)
+        ax.set_xticks([0, 1], ["CESN", "MLP"])
+        ax.set_title(title, fontsize=8.5)
+        ax.grid(axis="x", visible=False)
+        ax.text(0.5, 0.92, f"MLP / CESN = {m / a:.1f}x", transform=ax.transAxes, ha="center", fontsize=7, color=TEXT2)
+        ax.set_ylim(0, max(a, m) * 1.25)
+    fig.suptitle(f"Training cost on the same {c['training_set_episodes']} episodes (lower is better)", x=0.01, ha="left", fontsize=10)
+    fig.tight_layout()
+    save(fig, out / "07_training_cost.png")
+
+
 # ------------------------------------------------------------------ summary
-def results_md(hist, summ, cross, g, sel, det, contact):
+def results_md(hist, summ, cross, g, sel, det, contact, mlp=None, cost=None):
     def tbl(header, rows):
         return "\n".join(["| " + " | ".join(header) + " |", "|" + "---|" * len(header)] + ["| " + " | ".join(r) + " |" for r in rows])
     frames = [3, 5, 10, 20, 45, 90]
@@ -344,6 +417,30 @@ def results_md(hist, summ, cross, g, sel, det, contact):
         lines += ["## AE gripper shift on validation [mm] (median / p90)",
                   tbl(["AE run", "approach", "contact", "hold"], [[r] + [f"{v[ph][0]:.1f} / {v[ph][1]:.1f}" for ph in ("approach", "contact", "hold")]
                                                                   for r, v in g.items()]), ""]
+    if mlp:
+        mh, ms = mlp
+        lines += ["## Baseline: MLP on the same inputs, same selection protocol (test)",
+                  tbl(["observed", "method", "stopped in time", "false alarms"] + [f"acc @{n}" for n in (5, 20, 45)],
+                      [[m, name, f"{next(r['stopped'] for r in s_ if r['mode'] == m):.1f}%",
+                        f"{next(r['false_alarms'] for r in s_ if r['mode'] == m):.1f}%"]
+                       + [f"{fnum(next(r for r in h_ if r['mode'] == m and int(r['frames']) == n)['joint_acc']):.0f}%" for n in (5, 20, 45)]
+                       for m in MODES for name, s_, h_ in (("CESN", summ, hist), ("MLP", ms, mh))]), ""]
+    if cost:
+        by = {(r["method"], r["device"]): r for r in cost["resources"]}
+        b = cost["selection_budget"]
+        lines += ["## Training cost (same training set)",
+                  tbl(["", "CESN", "MLP"],
+                      [["trainable parameters", f"{cost['cesn_trainable']:,}", f"{cost['mlp_trainable']:,}"],
+                       ["operations per training [GMAC]", f"{cost['macs']['cesn_total'] / 1e9:.0f}", f"{cost['macs']['mlp_total'] / 1e9:.0f}"],
+                       ["CPU-seconds per training", f"{by[('cesn', 'cpu')]['cpu_seconds']:.1f}", f"{by[('mlp', 'cpu')]['cpu_seconds']:.1f}"],
+                       ["GPU energy per training [J]", f"{by[('cesn', 'cuda')]['gpu_energy_j']:.0f}", f"{by[('mlp', 'cuda')]['gpu_energy_j']:.0f}"],
+                       ["GPU memory of training [MiB]", f"{by[('cesn', 'cuda')]['gpu_mem_above_data_mib']:.0f}", f"{by[('mlp', 'cuda')]['gpu_mem_above_data_mib']:.0f}"],
+                       ["trainings for the whole selection", str(b["cesn_fits"]), str(b["mlp_fits"])],
+                       ["GPU energy, whole selection [kJ]", f"{b['cesn_fits'] * by[('cesn', 'cuda')]['gpu_energy_j'] / 1000:.1f}",
+                        f"{b['mlp_fits'] * by[('mlp', 'cuda')]['gpu_energy_j'] / 1000:.1f}"]]),
+                  "One CESN fit (a single ridge solve) serves all three observation modes, and the detector settings are "
+                  "chosen without refitting; the MLP is retrained per mode and per configuration. Whole-selection cost "
+                  "uses the chosen configuration's cost per training. CPU energy needs root (RAPL), so CPU cost is CPU-seconds.", ""]
     (cfg.MM_OUT / "RESULTS.md").write_text("\n".join(lines) + "\n")
     print("saved", (cfg.MM_OUT / "RESULTS.md").relative_to(cfg.BASE), flush=True)
 
@@ -366,8 +463,15 @@ def main():
     fig_online(summ, ex)
     g = gripper_rows()
     fig_gripper(g, ex)
+    mlp = cost = None
+    if (RES / "baseline_mlp" / "online.csv").exists():
+        mlp = (read(RES / "baseline_mlp" / "history.csv"), mlp_online_summary(read(RES / "baseline_mlp" / "online.csv")))
+        fig_cesn_vs_mlp(hist, summ, *mlp, ex)
+    if (RES / "training_cost.json").exists():
+        cost = json.loads((RES / "training_cost.json").read_text())
+        fig_training_cost(cost, ex)
     results_md(hist, summ, read(RES / "crossmodal.csv"), g, json.loads((RES / "selection.json").read_text())["selected"],
-               json.loads((RES / "early_decision" / "detector_selected.json").read_text()), contact)
+               json.loads((RES / "early_decision" / "detector_selected.json").read_text()), contact, mlp, cost)
 
 
 if __name__ == "__main__":

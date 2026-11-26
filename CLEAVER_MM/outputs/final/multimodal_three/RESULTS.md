@@ -17,7 +17,7 @@ AE run `v6_mm3`; CESN leak 0.15, proprioceptive gain 3.0 (validation); detector 
 |---|---|---|---|---|---|---|
 | vision | 17 | 17 | 50 | 69 | 94 | 97 |
 | proprio | 17 | 22 | 53 | 78 | 100 | 100 |
-| vision+proprio | 17 | 17 | 56 | 92 | 100 | 100 |
+| vision+proprio | 17 | 17 | 58 | 86 | 100 | 100 |
 | nn_vision | 64 | 75 | 92 | 100 | 100 | 100 |
 | nn_proprio | 69 | 81 | 100 | 100 | 100 | 100 |
 
@@ -26,7 +26,7 @@ AE run `v6_mm3`; CESN leak 0.15, proprioceptive gain 3.0 (validation); detector 
 |---|---|---|---|
 | vision | 94.4% | 0.0% | 30 |
 | proprio | 100.0% | 0.0% | 13 |
-| vision+proprio | 100.0% | 0.0% | 12 |
+| vision+proprio | 100.0% | 0.0% | 14 |
 
 ## Cross-modal prediction (NRMSE; lower is better)
 | observed -> predicted | window | CESN | context-free mean |

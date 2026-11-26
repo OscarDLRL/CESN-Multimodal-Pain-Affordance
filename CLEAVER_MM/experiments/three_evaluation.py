@@ -45,10 +45,10 @@ def accuracy_row(mode, n, it, sp, d):
     return row
 
 
-def whitened(m, fit_set, fit_xyn, d, xyn, mode):
+def whitened(m, fit_set, fit_xyn, d, xyn, mode, w_v=0.5):
     """[B, T_MAX] joint class and pain score of the whitened generative inversion (frozen detector)."""
     true_xy = fit_xyn[torch.arange(len(fit_set["keys"])), torch.as_tensor(fit_set["item"], device=m.device)]
-    return E.gen_score(E.gen_losses(m, d, xyn, mode, var=E.residual_var(m, fit_set, true_xy, mode)))
+    return E.gen_score(E.gen_losses(m, d, xyn, mode, var=E.residual_var(m, fit_set, true_xy, mode), w_v=w_v))
 
 
 def online(m, fit_set, fit_xyn, d, xyn, tag, det):
@@ -56,7 +56,7 @@ def online(m, fit_set, fit_xyn, d, xyn, tag, det):
     for mode in mm.MODES:
         step = cfg.OBS_EVERY if mode == "vision" else 1
         tau, k = det["per_mode"][mode]["tau"], det["per_mode"][mode]["k"]
-        _, score = whitened(m, fit_set, fit_xyn, d, xyn, mode)
+        _, score = whitened(m, fit_set, fit_xyn, d, xyn, mode, det["per_mode"][mode].get("w_v", 0.5))
         for i in range(len(d["keys"])):
             run, alarm = 0, None
             for n in range(step, E.T_MAX + 1, step):
@@ -124,7 +124,7 @@ def main():
 
     hist = []
     for mode in mm.MODES:
-        cls, _ = whitened(m, tr, xyn_fit, te, xyn_p, mode)
+        cls, _ = whitened(m, tr, xyn_fit, te, xyn_p, mode, det["per_mode"][mode].get("w_v", 0.5))
         for n in [f for f in FRAMES if f <= E.T_MAX]:
             hist.append(accuracy_row(mode, n, cls[:, n - 1] // 2, cls[:, n - 1] % 2, te))
     for mode, key in (("nn_vision", "zn"), ("nn_proprio", "qn")):

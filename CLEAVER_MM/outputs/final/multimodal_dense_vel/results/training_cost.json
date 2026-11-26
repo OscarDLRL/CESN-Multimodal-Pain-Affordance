@@ -1,0 +1,124 @@
+{
+  "training_set_episodes": 216,
+  "resources": [
+    {
+      "method": "cesn",
+      "device": "cuda",
+      "reps": 20,
+      "wall_s": 1.022122324600059,
+      "cpu_seconds": 2.5451931,
+      "gpu_energy_j": 216.47480000000002,
+      "gpu_idle_w": 125.049,
+      "gpu_energy_above_idle_j": 88.65942543108723,
+      "gpu_mem_above_data_mib": 97.12548828125
+    },
+    {
+      "method": "cesn",
+      "device": "cpu",
+      "reps": 3,
+      "wall_s": 2.1641674886632245,
+      "cpu_seconds": 17.947645,
+      "gpu_energy_j": 275.675,
+      "gpu_idle_w": 128.44,
+      "gpu_energy_above_idle_j": -2.2906722439045666,
+      "gpu_mem_above_data_mib": 0.0
+    },
+    {
+      "method": "mlp",
+      "device": "cuda",
+      "reps": 20,
+      "wall_s": 1.3252744320489,
+      "cpu_seconds": 1.3273106,
+      "gpu_energy_j": 458.84565000000003,
+      "gpu_idle_w": 126.116,
+      "gpu_energy_above_idle_j": 291.707339727721,
+      "gpu_mem_above_data_mib": 183.900390625
+    },
+    {
+      "method": "mlp",
+      "device": "cpu",
+      "reps": 3,
+      "wall_s": 42.01765303100304,
+      "cpu_seconds": 336.4470893333333,
+      "gpu_energy_j": 2030.6646666666666,
+      "gpu_idle_w": 48.816,
+      "gpu_energy_above_idle_j": -20.469083694777964,
+      "gpu_mem_above_data_mib": 0.0
+    }
+  ],
+  "mlp_config": {
+    "window": 60,
+    "epochs": 100,
+    "wd": 0.01
+  },
+  "cesn_config": {
+    "leak": 0.3,
+    "gain_p": 1.0,
+    "gain_v": 1.0
+  },
+  "cesn_trainable": 214136,
+  "mlp_trainable": 2250246,
+  "wall": {
+    "cesn_gpu": {
+      "total_s": 0.9648735510127153,
+      "reservoir_init_s": 0.05041825500666164,
+      "fit_s": 0.9144552960060537,
+      "peak_mem_mib": 97.9345703125
+    },
+    "mlp_gpu": {
+      "total_s": 1.1953084220003802,
+      "peak_mem_mib": 184.259765625
+    },
+    "cesn_cpu": {
+      "total_s": 1.6845540430222172,
+      "reservoir_init_s": 0.05165247098193504,
+      "fit_s": 1.6258161749865394
+    },
+    "mlp_cpu": {
+      "total_s": 53.351371705997735
+    }
+  },
+  "macs": {
+    "cesn_reservoir_dense": 118105776000,
+    "cesn_reservoir_sparse_equivalent": 15635852496,
+    "cesn_gram": 119314166400,
+    "cesn_solve": 1466013258,
+    "cesn_total": 238885955658,
+    "mlp_forward_per_epoch": 72891187200,
+    "mlp_total": 21867356160000,
+    "mlp_epochs": 100
+  },
+  "scaling_gpu": [
+    {
+      "episodes": 54,
+      "cesn_s": 0.329493545985315,
+      "mlp_s": 0.3739142339909449
+    },
+    {
+      "episodes": 108,
+      "cesn_s": 0.566266848007217,
+      "mlp_s": 0.7181710239965469
+    },
+    {
+      "episodes": 216,
+      "cesn_s": 1.0186474150104914,
+      "mlp_s": 1.292725867999252
+    }
+  ],
+  "selection_budget": {
+    "cesn_fits": 15,
+    "mlp_fits": 219,
+    "cesn_selection_s_gpu": 14.47310326519073,
+    "mlp_selection_s_gpu": 261.77254441808327,
+    "note": "MLP fits have different windows/epochs in the grid; cost scaled with the chosen config. One CESN fit covers all three observation modes; the MLP trains one model per mode.",
+    "cesn_detector": {
+      "tau": 0.3,
+      "k": 5,
+      "w_v": 0.1,
+      "cv_detect": 98.14814814814815,
+      "cv_false_alarm": 0.0,
+      "cv_lead": 49.0,
+      "cv_early_acc": 59.413580246913575
+    }
+  }
+}
