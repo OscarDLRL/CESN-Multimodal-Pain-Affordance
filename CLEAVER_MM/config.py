@@ -7,6 +7,8 @@ BASE = ROOT / "CLEAVER_MM"
 OUT = BASE / "outputs"
 
 # Task switch (environment variable CLEAVER_MM_TASK):
+#   speed  like dense, but the approach speed is CONTINUOUS (cruise speed, cm/s) and inverted on a grid;
+#          test = novel positions AND held-out speeds (Data_makers/build_speed_touch.py)
 #   dense  train on random layouts, test on the interpolation set (unseen positions inside the range)
 #   three  (default) all three objects on the table in every episode; the TARGET and the speed must be
 #          inferred (Data_makers/build_three_object_touch.py, 9 layouts x 3 targets x 2 speeds x 3 starts)
@@ -14,15 +16,32 @@ OUT = BASE / "outputs"
 import os
 
 TASK = os.environ.get("CLEAVER_MM_TASK", "three")
-assert TASK in ("dense", "three", "single"), TASK
-TEST_RGB = None  # separate test dataset (dense task only)
+assert TASK in ("speed", "dense", "three", "single"), TASK
+TEST_RGB = None  # separate test dataset (dense / speed tasks)
+NUM_FRAMES = 223
+DECISION_HORIZON = 150  # online decisions are made on steps 1..DECISION_HORIZON
+# Continuous speed (task "speed"): speed context = one scalar (cruise speed normalised to [-1, 1] over
+# SPEED_RANGE); the inversion enumerates the objects and a grid of SPEED_GRID_N speeds. Pain if the
+# (estimated) speed >= PAIN_SPEED for the brick. Values fixed in Data_makers/build_speed_touch.py.
+CONTINUOUS_SPEED = False
+SPEED_RANGE, PAIN_SPEED, SPEED_GRID_N = (4.5, 13.0), 8.5, 25
 LEGACY_RGB = ROOT / "datasets" / "cleaver_extended_workspace_162_complete" / "cleaver_same_goal_162.h5"
 SPEEDS = ("slow", "fast")
 # Proprioception = 7 arm joint angles; with CLEAVER_MM_PROPRIO_VEL=1 also their backward difference
 # q_t - q_{t-1} (0 at the first step): computed only from angles already read, no new information.
 PROPRIO_VEL = os.environ.get("CLEAVER_MM_PROPRIO_VEL", "1") == "1"  # chosen by layout CV (on by default)
 PROPRIO_DIM = 14 if PROPRIO_VEL else 7
-if TASK == "dense":
+if TASK == "speed":
+    RGB = ROOT / "datasets" / "three_object_touch_speed_dense_216" / "three_object_touch.h5"
+    TEST_RGB = ROOT / "datasets" / "three_object_touch_speed_interp_108" / "three_object_touch.h5"
+    ITEMS = ("cleaver", "brick", "rubiks_cube")
+    SPLIT_FILE = BASE / "split_dense.json"  # same 36 layouts: 30 train / 6 validation
+    AE_RUN = "v6_speed"
+    MM_OUT = OUT / "final" / "multimodal_speed"
+    NUM_FRAMES = 250
+    DECISION_HORIZON = 240  # slow reaches touch around step 220
+    CONTINUOUS_SPEED = True
+elif TASK == "dense":
     # train/validation: 36 random layouts over the workspace; test: interpolation set (unseen positions
     # inside the training range), see Data_makers/build_three_object_touch.py --dense / --interp
     RGB = ROOT / "datasets" / "three_object_touch_dense_216" / "three_object_touch.h5"
@@ -63,14 +82,13 @@ VALIDATION = sorted(map(int, SPLIT["validation"]))
 TEST = sorted(map(int, SPLIT["test"]))
 
 # ---------------------------------------------------------------- data
-NUM_FRAMES = 223
 IMAGE_SIZE = 256
 # Frame 0 is captured before the physics settles: the cleaver drops ~14.7 mm
 # between frame 0 and 1 and stays static afterwards until it is grasped.
 # Using frame 0 as reference puts that drop into every delta (moving knife
 # edges). Every reference image and every sequence starts here.
 REFERENCE_FRAME = 1
-SEQ_LEN = NUM_FRAMES - REFERENCE_FRAME  # 222 steps: frames 1..222
+SEQ_LEN = NUM_FRAMES - REFERENCE_FRAME  # e.g. 222 steps: frames 1..222
 
 # ---------------------------------------------------------------- autoencoder (V6 dual encoder)
 STATIC_LATENT_DIM = 128

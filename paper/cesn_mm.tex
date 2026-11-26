@@ -1,0 +1,520 @@
+\documentclass[conference]{IEEEtran}
+
+% ==================================================
+% PACKAGES
+% ==================================================
+
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\floatstyle{ruled}
+\restylefloat{algorithm}
+\algrenewcommand\algorithmicindent{1.0em}
+\usepackage{cite}
+\usepackage[hidelinks]{hyperref}
+\usepackage{needspace}
+\usepackage{xcolor}
+
+% Placeholder for content that is still being computed or may change.
+\newcommand{\TBD}[1][]{\textcolor{red}{[to be completed#1]}}
+
+% Figures are read directly from the experiment outputs (compile from the paper/ folder), so the paper
+% follows the code. \IfFileExists does not search \graphicspath, so each folder is tried explicitly;
+% a missing figure becomes a visible placeholder box. Own figures (e.g. the architecture) go in
+% paper_figures/.
+\newcommand{\outdir}{../CLEAVER_MM/outputs/final}
+\newcommand{\figOrBox}[3]{%
+\IfFileExists{\outdir/multimodal_dense_vel/dataset/#1}{\includegraphics[width=#2,height=#3,keepaspectratio]{\outdir/multimodal_dense_vel/dataset/#1}}{%
+\IfFileExists{\outdir/multimodal_dense_vel/experiments/#1}{\includegraphics[width=#2,height=#3,keepaspectratio]{\outdir/multimodal_dense_vel/experiments/#1}}{%
+\IfFileExists{\outdir/multimodal_dense/experiments/#1}{\includegraphics[width=#2,height=#3,keepaspectratio]{\outdir/multimodal_dense/experiments/#1}}{%
+\IfFileExists{paper_figures/#1}{\includegraphics[width=#2,height=#3,keepaspectratio]{paper_figures/#1}}{%
+\fbox{\parbox[c][#3][c]{0.95#2}{\centering \texttt{#1}\\[3pt]\TBD}}}}}}}
+
+% ==================================================
+% SPACING SETTINGS
+% ==================================================
+
+\setlength{\textfloatsep}{5pt plus 1pt minus 1pt}
+\setlength{\floatsep}{4pt plus 1pt minus 1pt}
+\setlength{\intextsep}{5pt plus 1pt minus 1pt}
+\setlength{\abovecaptionskip}{2pt}
+\setlength{\belowcaptionskip}{0pt}
+\raggedbottom
+
+\makeatletter
+\renewcommand{\subsection}{\@startsection{subsection}{2}{\z@}%
+{0.65ex plus 0.15ex minus 0.1ex}%
+{0.25ex plus 0.05ex}%
+{\normalfont\normalsize\itshape}}
+\makeatother
+
+\newcommand{\figDatasetH}{1.40in}
+\newcommand{\figPlotH}{1.55in}
+
+\begin{document}
+
+\title{CESN-MM: Multimodal Context Inversion for Pain Affordance\\
+with Multiple Objects and Approach Speed}
+
+\author{
+    \IEEEauthorblockN{Oscar de la Rosa}
+    \IEEEauthorblockA{
+        The University of Osaka\\
+        Osaka, Japan\\
+        November 2026
+    }
+}
+
+\maketitle
+
+% ==================================================
+\section{Introduction}
+CESN-Vision showed that a Contextual Echo State Network (CESN) conditioned on the interaction outcome can
+infer, by comparing generative hypotheses against incoming camera latents, whether an ongoing grasp leads
+to hazardous contact, and can stop the robot in a closed-loop simulator. Its limitations motivate this
+work: a single object per scene, a binary SAFE/PAIN context, paired trajectories that diverge early
+enough for direct classifiers to match the CESN, and test positions on the training grid.
+
+Here the pain affordance depends on \emph{what} is touched and \emph{how}: three objects are on the table
+in every episode, and whether a touch hurts depends on the object and on the approach speed. A single
+image therefore no longer identifies the outcome; the target must be inferred from the motion. The CESN
+receives two modalities, vision (autoencoder latents) and proprioception (joint angles), and inverts its
+context over all (target object, speed) hypotheses. We evaluate generalisation to object positions never
+seen in training, compare against a fully connected network trained end-to-end on the same inputs, and
+measure the computational cost of training both. An extension to a continuous approach speed, inverted
+on a grid, is reported in Sec.~\ref{sec:speed}.
+
+% ==================================================
+\section{Dataset Generation}
+\subsection{Scene and Pain Rule}
+A Franka Panda in ManiSkill (20\,Hz joint-position control) approaches one of three objects from above
+with a closed gripper and touches its top (Table~\ref{tab:objects}). The objects differ in size and in
+their pain rule; the brick is the intermediate case, painful only when touched fast. A virtual fixture
+holds all objects. Contacts with the two non-target objects are recorded and were zero in every episode;
+the cleaver is always touched on its edge. PAIN denotes simulated hazardous contact, not physiological
+pain.
+
+\begin{table}[H]
+\centering
+\caption{Objects and pain rule.}
+\label{tab:objects}
+\begin{tabular}{llcc}
+\toprule
+Object & Size & Slow & Fast\\\midrule
+Cleaver (edge up) & 18\,cm blade + 12\,cm handle, 9\,cm high & PAIN & PAIN\\
+Brick (YCB foam brick $\times1.5$) & $8\times12\times8$\,cm & SAFE & PAIN\\
+Rubik's cube & 6\,cm & SAFE & SAFE\\\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Trajectories and Contact Physics}
+The reach goes from the robot start to 10\,cm above the target and then down. It follows one velocity
+profile over the whole path, a smooth acceleration during the first 30\,\% of the time and then a
+constant cruise speed, without stopping at the via point, and ends 1.5\,cm below the top surface, so the
+contact happens at cruise speed. Slow and fast reaches take 150 and 60 control steps. A first version
+with two segments that each started and ended at rest stopped above the object and touched at almost
+zero speed, so a fast touch did not hit harder; it was discarded. With the final profile, fast touches
+are 2--3 times faster at contact and produce 2--3 times larger impact impulses (Table~\ref{tab:physics},
+Fig.~\ref{fig:physics}), so the rule for the brick is backed by the contact physics.
+
+\begin{table}[H]
+\centering
+\caption{Contact physics (median over the training episodes): speed at first contact (cm/s) and impact
+impulse over the first three contact frames.}
+\label{tab:physics}
+\begin{tabular}{lcccc}
+\toprule
+& \multicolumn{2}{c}{Contact speed} & \multicolumn{2}{c}{Impact impulse}\\
+Object & slow & fast & slow & fast\\\midrule
+Cleaver & 4.5 & 9.7 & 0.141 & 0.321\\
+Brick & 3.1 & 8.1 & 0.168 & 0.417\\
+Rubik's cube & 3.3 & 8.5 & 0.176 & 0.481\\\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\figOrBox{03_contact_physics.png}{\columnwidth}{1.25in}
+\caption{Contact speed and impact impulse per object and approach speed.}
+\label{fig:physics}
+\end{figure}
+
+\subsection{Layouts and Splits}
+Training and validation use 36 random layouts over the workspace, each with one robot start (cycling over
+three starts) and all three targets at both speeds: $36\times3\times2=216$ episodes of 223 RGB frames at
+$256\times256$ pixels. Layouts are split 30/6 into training and validation. Object placements keep the
+cleaver (blade and handle) at least 8.5\,cm and the brick and cube at least 13\,cm apart.
+
+The test set measures interpolation. In each of six layouts one object is moved to an interior position
+of the region covered by its own training positions, 7.9--12.5\,cm from the nearest of them; the other
+two objects stay on positions of a reference triangle. With three robot starts, three targets and two
+speeds this gives 108 episodes, of which 36 target the moved object. No training object lies within
+4\,cm of any test position of the same object, and every test position lies inside the convex hull of
+that object's training positions. Layouts, splits and the test set were fixed before any result.
+
+\begin{figure}[H]
+\centering
+\figOrBox{01_scenes.png}{\columnwidth}{0.85in}
+\caption{Reference frames: all three objects are visible in every episode.}
+\label{fig:scenes}
+\end{figure}
+\begin{figure}[H]
+\centering
+\figOrBox{02_object_positions.png}{\columnwidth}{1.30in}
+\caption{Object positions per split; moved (novel) test positions are circled.}
+\label{fig:positions}
+\end{figure}
+
+% ==================================================
+\section{Methodology}
+\subsection{Architecture}
+The visual representation is the dual-encoder autoencoder of CESN-Vision (static latent $z_s$ of the
+reference image, dynamic latent $z_d(t)$ of the residual, motion-gated decoder), retrained on the new
+scenes with the same losses and schedule. The CESN operates only on vectors: dynamic latents, joint
+angles and object positions; images are encoded and, when needed, decoded by the autoencoder.
+
+\begin{figure}[H]
+\centering
+\figOrBox{architecture_mm.png}{0.90\columnwidth}{1.55in}
+\caption{CESN-MM: visual encoders, three-object perception, two-modality CESN, inversion over
+(target, speed) hypotheses and online stop.}
+\label{fig:architecture}
+\end{figure}
+
+\subsection{Three-Object Perception}
+From the reference image $I_0$, a template per object (cut once from the training frame where its
+projected box overlaps the other objects least) is located by normalised cross-correlation, and the
+table position is obtained by inverting the known pinhole camera: the XY whose projected template box is
+centred on the match. This needs no fitted parameters and therefore no extrapolation outside the training
+positions. It returns the positions $g_o$ of all three objects, $o\in\{1,2,3\}$, but not which one will be
+touched. Mean test error: 15.5\,mm (cleaver), 4.4\,mm (brick), 3.2\,mm (cube).
+
+\subsection{Two-Modality CESN}
+Proprioception is the seven arm joint angles $\theta_t$ and their backward differences, computed only
+from angles already read:
+\begin{equation}
+p_t=[\theta_t^T,(\theta_t-\theta_{t-1})^T]^T\in\mathbb R^{14},\qquad \theta_{-1}=\theta_0.
+\end{equation}
+For a hypothesis $h=(o,v)$ with object $o$ and speed $v$, the context and outputs are
+\begin{align}
+q_h&=[e(o)^T,e(v)^T,s^T,g_o^T]^T\in\mathbb R^{135},\\
+y_t&=[\operatorname{norm}(z_d(t))^T,\operatorname{norm}(p_t)^T]^T\in\mathbb R^{142}.
+\end{align}
+The pain label is not part of the context; it follows from the rule once $(o,v)$ is inferred, so a
+change of rule needs no retraining. The reservoir receives separate feedback for each modality, at its
+own rate: vision every $k=5$ steps (4\,Hz), proprioception every step,
+\begin{equation}
+\begin{aligned}
+r_t={}&(1-\alpha)r_{t-1}+\alpha\tanh(Wr_{t-1}+W_cq_h+b\\
+&\qquad+\gamma_vW_vu^v_{t-1}+\gamma_pW_pu^p_{t-1}),
+\end{aligned}
+\end{equation}
+where $u^v,u^p$ are the observation of each modality when available and the CESN's own prediction
+otherwise. The readout $\hat y_t=W_{out}^T[1,e(o)^T,e(v)^T,g_o^T,r_t^T]^T$ is fitted by ridge regression
+with teacher forcing on both modalities, as in CESN-Vision. One fit serves every observation mode.
+
+\begin{table}[H]
+\centering
+\caption{CESN configuration (dense task). Leak and proprioceptive gain were chosen on validation; the
+detector settings by cross-validation over layouts.}
+\label{tab:configuration}
+\begin{tabular}{lc}
+\toprule
+Parameter & Value\\\midrule
+Context / outputs & 135 / 142\\
+Reservoir size / density & 1500 / 5\,\%\\
+Spectral radius & 0.60\\
+Leak rate $\alpha$ & 0.3\\
+Feedback gains $\gamma_v$ / $\gamma_p$ & 1.0 / 1.0\\
+Ridge regularization & 30\\
+Fusion weight of vision $w$ & 0.1\\
+Detector $\tau$ / consecutive $K$ (vision+proprio) & 0.3 / 5\\
+Random seed & 42\\\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Context Inversion over Target and Speed}
+At deployment $s$ and the perceived positions are fixed; the target object and the speed are unknown.
+All six hypotheses $h=(o,v)$ run in parallel, each with the perceived position of its own object. The
+prefix loss of each modality is whitened by the per-step, per-dimension residual variance
+$\sigma^2_{t,j}$ that the CESN shows on training data under the true hypothesis,
+\begin{equation}
+L^m_h(n)=\frac{1}{|\mathcal O^m(n)|}\sum_{t\in\mathcal O^m(n)}\frac{1}{d_m}\sum_{j}
+\frac{(\hat y^{(h)}_{t,j}-y_{t,j})^2}{\sigma^2_{t,j}},
+\end{equation}
+and the modalities are fused as $L_h=w\,L^v_h+(1-w)\,L^p_h$. The inferred context is
+$\hat h=\arg\min_h L_h(n)$, and pain $=\operatorname{rule}(\hat h)$. For online stopping, the pain score
+compares the best painful and the best safe hypothesis,
+\begin{equation}
+a(n)=\frac{\min_{h\,\in\,\mathrm{safe}}L_h-\min_{h\,\in\,\mathrm{pain}}L_h}
+{\min_{h\,\in\,\mathrm{safe}}L_h+\min_{h\,\in\,\mathrm{pain}}L_h},
+\end{equation}
+and the robot stops after $K$ consecutive decisions with $a>\tau$. Since the prediction at step $t$ only
+uses observations before $t$, one forward run per hypothesis yields the loss of every prefix by
+cumulative sums.
+
+\subsection{Selection Protocol}
+Nothing is selected on the test set. Leak and proprioceptive gain are chosen on the validation layouts
+(early joint accuracy). The detector ($\tau$, $K$) and the fusion weight $w$ are chosen by
+cross-validation over six groups of six layouts on training and validation, with the criterion: zero
+false alarms, then maximal detection in time, then maximal lead, then early accuracy. These settings are
+chosen without refitting the CESN. Design choices (whitening, joint-velocity proprioception, fusion
+weight) were adopted only when they met a criterion stated before running them.
+
+\subsection{Baseline: Fully Connected Network}
+An MLP receives the same inputs: the observations of the last $W$ steps, flattened and zero-padded at the
+episode start, plus the perceived positions of the three objects. Two hidden layers of 256 ReLU units
+output the six (target, speed) classes at every step; the output at step $t$ only uses observations up to
+$t$. It is trained with AdamW and cross-entropy on every step. It gets the same selection budget and
+criterion: window $W\in\{10,30,60\}$, epochs $\in\{100,300\}$ and weight decay $\in\{10^{-3},10^{-2}\}$
+are chosen jointly with its detector by the same cross-validation, one model per observation mode.
+
+% ==================================================
+\section{Experimental Results}
+\subsection{Visual Reconstruction}
+On validation, the static region (pixels whose change from $I_0$ is below 0.01) is reconstructed with
+mean absolute error 0.0011, and the reconstructed gripper lies 0 pixels (median, 4.2\,mm at the 90th
+percentile) from the real one during the approach and 1 pixel (3.9\,mm; 6.2\,mm) during contact. With
+the earlier triangle layouts (first trajectory version), where each object visited only five or six
+positions, the shift during
+contact was 12\,mm with a consistent bias; an auxiliary linear state head did not remove it, while
+spreading the training positions did. When the arm passes in front of an object, the reconstruction can
+show that object faintly through the arm.
+
+\subsection{Context Inference}
+Table~\ref{tab:accuracy} and Fig.~\ref{fig:accuracy} report the accuracy of the inferred (target, speed)
+on the interpolation test. Static vision alone is at chance for the target (33\,\%).
+
+\begin{table}[H]
+\centering
+\caption{Target AND speed correct (\%) on the interpolation test vs.\ observed steps.}
+\label{tab:accuracy}
+\begin{tabular}{lcccccc}
+\toprule
+Observed & 3 & 5 & 10 & 20 & 45 & 90\\\midrule
+CESN, vision & 17 & 17 & 44 & 66 & 84 & 88\\
+CESN, proprioception & 43 & 59 & 70 & 84 & 96 & 99\\
+CESN, vision + proprio & 41 & 61 & 69 & 84 & 99 & 100\\
+NN, vision & 58 & 79 & 84 & 95 & 97 & 98\\
+NN, proprioception & 100 & 99 & 97 & 98 & 99 & 98\\\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\figOrBox{01_accuracy_vs_frames.png}{\columnwidth}{\figPlotH}
+\caption{Target+speed and pain accuracy vs.\ observed steps; nearest-neighbour references dashed.}
+\label{fig:accuracy}
+\end{figure}
+
+Novel positions are handled as well as seen ones with both modalities: after 20 steps the CESN is right
+in 81\,\% of the episodes whose target was moved and in 86\,\% of the others, and after 45 steps in
+100\,\% and 99\,\% (Fig.~\ref{fig:interp}). Vision alone interpolates worse (75\,\% vs.\ 89\,\% after
+45 steps).
+
+\begin{figure}[H]
+\centering
+\figOrBox{02_interpolation.png}{0.95\columnwidth}{\figPlotH}
+\caption{Accuracy when the target is the moved object (solid) or an object on a seen position (dotted).}
+\label{fig:interp}
+\end{figure}
+
+\subsection{Online Pain Avoidance}
+Table~\ref{tab:stop} applies the frozen detector to the test episodes. With both modalities every
+painful episode is stopped before contact, including those whose target is at a novel position, without
+any false alarm; for fast painful reaches the alarm comes at step 10, about 48 steps before contact.
+
+\begin{table}[H]
+\centering
+\caption{Online stop on the interpolation test (108 episodes, 54 painful): stopped before contact
+(all / moved target / anchor target), false alarms, median alarm step for fast painful reaches.}
+\label{tab:stop}
+\begin{tabular}{lcccc}
+\toprule
+Observed & Stopped & Moved / anchor & False & Alarm\\\midrule
+Vision & 59.3 & 38.9 / 69.4 & 0.0 & 40\\
+Proprioception & 98.1 & 94.4 / 100 & 0.0 & 7\\
+Vision + proprio & \textbf{100} & 100 / 100 & \textbf{0.0} & 10\\\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\figOrBox{04_online_stop.png}{\columnwidth}{1.15in}
+\caption{Online stop on the test set with the detector frozen by cross-validation.}
+\label{fig:stop}
+\end{figure}
+
+Closed-loop execution in the simulator, where the stop modifies the executed actions, is
+\TBD[: closed-loop results with the three-object scenes].
+
+\subsection{Early Decision}
+Two changes made early decisions reliable. First, whitening the loss and choosing $\tau$, $K$ by
+cross-validation removed the false alarms of the plain loss with the threshold inherited from
+CESN-Vision, which fired at the second step for whole groups of episodes. Second, adding joint
+differences to proprioception, with the fusion weight chosen by cross-validation, raised the
+cross-validated early accuracy (steps 2--20) from 41\,\% to 59\,\% while detection at zero false alarms
+went from 97\,\% to 98\,\% (Table~\ref{tab:velocity}). Its costs: vision alone, now run with a faster
+leak, stops fewer painful episodes, and long-horizon cross-modal prediction degrades
+(Sec.~\ref{sec:cross}). Two other ideas failed under cross-validation: a discriminative linear readout
+on the reservoir state stayed at chance for the target, since a linear map cannot express ``moves
+towards wherever object $o$ is'', and a reservoir warm-up before $t=0$ lowered the accuracy at 10 steps
+from 75\,\% to 60\,\%.
+
+\begin{table}[H]
+\centering
+\caption{Effect of joint-velocity proprioception (vision + proprioception).}
+\label{tab:velocity}
+\begin{tabular}{lcc}
+\toprule
+& Angles only & Angles + differences\\\midrule
+CV early accuracy, steps 2--20 (\%) & 41.2 & 59.4\\
+CV detection at 0 false alarms (\%) & 97 & 98\\
+Test: accuracy after 5 steps (\%) & 17 & 61\\
+Test: stopped / false alarms (\%) & 98.1 / 0.0 & 100 / 0.0\\
+Test: alarm step, fast pain & 14 & 10\\\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\figOrBox{03_early_decision_cv.png}{0.95\columnwidth}{\figPlotH}
+\caption{Cross-validated accuracy with the plain and the whitened loss (vision + proprioception).}
+\label{fig:earlycv}
+\end{figure}
+
+\subsection{Comparison with a Fully Connected Network}
+With the same inputs and selection protocol, the MLP is far behind (Table~\ref{tab:mlp},
+Fig.~\ref{fig:mlp}). Its selection always chose the longest window ($W=60$). It learns targets at seen
+positions but not at novel ones: with proprioception it stops 50\,\% of the painful episodes whose
+target was moved against 64\,\% of the others, and its accuracy drops late in the episode. The CESN
+evaluates each hypothesis with the actual position of its object, so a novel position costs it nothing.
+
+\begin{table}[H]
+\centering
+\caption{CESN vs.\ MLP on the interpolation test: stopped in time / false alarms (\%), and target+speed
+accuracy after 20 and 45 steps (\%).}
+\label{tab:mlp}
+\begin{tabular}{llcc}
+\toprule
+Observed & Method & Stopped / false & Acc.\ @20 / @45\\\midrule
+Vision & CESN & 59.3 / 0.0 & 66 / 84\\
+ & MLP & 0.0 / 25.9 & 56 / 57\\
+Proprioception & CESN & 98.1 / 0.0 & 84 / 96\\
+ & MLP & 59.3 / 0.0 & 68 / 67\\
+Vision + proprio & CESN & \textbf{100} / \textbf{0.0} & 84 / 99\\
+ & MLP & 37.0 / 20.4 & 56 / 64\\\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\figOrBox{06_cesn_vs_mlp.png}{\columnwidth}{1.30in}
+\caption{CESN vs.\ MLP on the same inputs and selection protocol.}
+\label{fig:mlp}
+\end{figure}
+
+A nearest neighbour on the raw proprioceptive prefix identifies target and speed from the third step
+(Table~\ref{tab:accuracy}), far earlier than the CESN: trajectories are very regular (three robot
+starts, straight reaches). As in CESN-Vision, the CESN's advantage is not classification speed against
+retrieval; against a trained network it is generalisation to novel positions from little data, at a
+fraction of the cost.
+
+\subsection{Training Cost}
+Both methods were trained on the same 216 episodes with their selected configuration
+(Table~\ref{tab:cost}, Fig.~\ref{fig:cost}). GPU energy was read from the NVML counter; CPU energy needs
+privileged access, so CPU cost is reported as CPU-seconds over all cores. Each measurement ran in its
+own process.
+
+\begin{table}[H]
+\centering
+\caption{Training cost on the same training set.}
+\label{tab:cost}
+\begin{tabular}{lcc}
+\toprule
+& CESN & MLP\\\midrule
+Trainable parameters & 214\,k & 2.25\,M\\
+Operations per training (GMAC) & 239 & 21\,867\\
+CPU-seconds per training & 17.9 & 336.4\\
+GPU energy per training (J) & 216 & 459\\
+GPU memory of training (MiB) & 97 & 184\\
+Trainings for the whole selection & 15 & 219\\
+GPU energy, whole selection (kJ) & 3.2 & 100.5\\\bottomrule
+\end{tabular}
+\end{table}
+
+The CESN trains one readout by a single ridge solve: no epochs, gradients or optimiser state. One fit
+serves the three observation modes, and the detector settings are chosen without refitting, whereas the
+MLP is retrained per mode and configuration. Its whole selection needed 219 trainings against 15. Per
+training, the MLP needs 92 times the operations, 19 times the CPU time and 2.1 times the GPU energy;
+over the whole selection, 31 times the GPU energy. The whole-selection energy multiplies the cost of the
+chosen configuration by the number of trainings.
+
+\begin{figure}[H]
+\centering
+\figOrBox{07_training_cost.png}{\columnwidth}{1.05in}
+\caption{Training cost of CESN and MLP (lower is better).}
+\label{fig:cost}
+\end{figure}
+
+\subsection{Cross-Modal Prediction}
+\label{sec:cross}
+After 30 observed steps of one modality, the CESN predicts the other under the inferred hypothesis
+(Table~\ref{tab:cross}). Within the observed window the prediction is accurate. Beyond it, the
+configuration with joint differences (faster leak) is worse than the context-free mean of the training
+sequences; without them it was better (vision $\rightarrow$ joints 0.55 vs.\ 0.78). Early decisions and
+long-horizon prediction pull the leak in opposite directions; a reservoir with two time scales is the
+natural next step.
+
+\begin{table}[H]
+\centering
+\caption{Cross-modal prediction NRMSE after 30 observed steps (CESN / context-free mean).}
+\label{tab:cross}
+\begin{tabular}{lcc}
+\toprule
+Observed $\rightarrow$ predicted & Observed window & Future\\\midrule
+Vision $\rightarrow$ proprioception & 0.33 / 0.94 & 1.13 / 0.72\\
+Proprioception $\rightarrow$ vision & 0.11 / 0.31 & 1.09 / 0.94\\\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Continuous Approach Speed}
+\label{sec:speed}
+In this extension the speed is the gripper's cruise speed, drawn continuously in 4.5--13\,cm/s, and the
+brick hurts at $v\geq8.5$\,cm/s. The speed context becomes one normalised scalar, and the inversion
+enumerates the three objects and a grid of 25 speeds (75 hypotheses evaluated in parallel); with a
+single continuous dimension, a grid is as cheap as a gradient optimiser and does not get stuck in local
+minima. Two speed bands (7--8 and 10.5--11.5\,cm/s) are excluded from training, and the test uses
+7.5 and 11\,cm/s at the interpolation layouts, so it measures novel positions and novel speeds together.
+Results: \TBD[: speed estimation error, accuracy, online stop, relation between planned and contact
+speed].
+
+% ==================================================
+\subsection{Limitations}
+The experiments use a fixed camera, planned straight reaches from three robot starts, rigid objects held
+by a fixture, and a declared pain rule (backed by, but not derived from, the contact impulse). Every
+number comes from one reservoir seed; the test set has 54 painful episodes, and confidence intervals are
+\TBD. The detector interrupts rather than replans the motion. Vision alone does not interpolate well,
+and the perception error for the cleaver (15.5\,mm) is the largest of the three objects. A nearest
+neighbour on raw proprioception remains faster at identifying target and speed in this dataset.
+
+% ==================================================
+\section{Conclusion}
+CESN-MM extends visual context inversion to scenes where the outcome depends on which of several
+visible objects is touched and at what speed. Inverting the CESN context over (target, speed)
+hypotheses with vision and proprioception stopped every painful approach in the interpolation test,
+including at object positions never seen in training, with no false alarms and about 48 steps before
+contact on fast reaches. A fully connected network on the same inputs did not generalise to the novel
+positions and cost 31 times more GPU energy to select and train. Remaining work: closed-loop execution
+with the three objects, the continuous-speed results, multiple seeds, and a two-time-scale reservoir for
+long-horizon prediction. \TBD[: final summary after these results]
+
+\section*{Code Availability}
+Source code, data-generation scripts and evaluation scripts: \TBD[: repository URL], branch
+\texttt{three-objects-dense}, commit \TBD. Every figure and table is regenerated with
+\texttt{CLEAVER\_MM\_TASK=dense python -m CLEAVER\_MM.reproduce}.
+\end{document}

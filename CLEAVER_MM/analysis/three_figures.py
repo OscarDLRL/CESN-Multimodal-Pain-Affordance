@@ -446,7 +446,7 @@ def results_md(hist, summ, cross, g, sel, det, contact, mlp=None, cost=None):
 
 
 def main():
-    assert cfg.TASK in ("three", "dense"), "use CLEAVER_MM.analysis.mm_figures for the single-object task"
+    assert cfg.TASK in ("three", "dense", "speed"), "use CLEAVER_MM.analysis.mm_figures for the single-object task"
     style()
     ds, ex = cfg.MM_OUT / "dataset", cfg.MM_OUT / "experiments"
     lays = all_layouts()

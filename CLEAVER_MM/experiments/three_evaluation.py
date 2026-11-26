@@ -28,11 +28,11 @@ from CLEAVER_MM.experiments.three_selection import nn_decide, perceived
 from CLEAVER_MM.perception_three import ScenePerception
 
 OUT = cfg.MM_RESULTS
-FRAMES = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 45, 60, 90, 120, 150, 222]
+FRAMES = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 45, 60, 90, 120, 150, 180, 210, 222, 240]
 PRED_FROM = 30
 
 
-def accuracy_row(mode, n, it, sp, d):
+def accuracy_row(mode, n, it, sp, d, v_est=None):
     pain = np.array([cfg.pain_rule(i, s) for i, s in zip(it, sp)])
     ok_t, ok_s = it == d["item"], sp == d["speed"]
     brick = d["item"] == 1
@@ -42,13 +42,20 @@ def accuracy_row(mode, n, it, sp, d):
     if (d["moved"] >= 0).all():
         for name, m in (("moved", d["moved"] == 1), ("anchor", d["moved"] == 0)):
             row[f"joint_acc_target_{name}"] = 100 * (ok_t & ok_s)[m].mean()
+    if v_est is not None:  # continuous speed: error of the estimated cruise speed
+        err = np.abs(np.asarray(v_est) - d["speed_v"])
+        row.update(speed_mae_cms=float(err.mean()), speed_median_err_cms=float(np.median(err)))
+        for v in np.unique(d["speed_v"]):
+            row[f"speed_est_mean_at_{v:g}"] = float(np.asarray(v_est)[d["speed_v"] == v].mean())
     return row
 
 
-def whitened(m, fit_set, fit_xyn, d, xyn, mode, w_v=0.5):
+def whitened(m, fit_set, fit_xyn, d, xyn, mode, w_v=0.5, temp=None):
     """[B, T_MAX] joint class and pain score of the whitened generative inversion (frozen detector)."""
     true_xy = fit_xyn[torch.arange(len(fit_set["keys"])), torch.as_tensor(fit_set["item"], device=m.device)]
-    return E.gen_score(E.gen_losses(m, d, xyn, mode, var=E.residual_var(m, fit_set, true_xy, mode), w_v=w_v))
+    L = E.gen_losses(m, d, xyn, mode, var=E.residual_var(m, fit_set, true_xy, mode), w_v=w_v)
+    cls, score = E.gen_score(L, temp)
+    return cls, score, (E.gen_speed(L) if cfg.CONTINUOUS_SPEED else None)
 
 
 def online(m, fit_set, fit_xyn, d, xyn, tag, det):
@@ -56,7 +63,8 @@ def online(m, fit_set, fit_xyn, d, xyn, tag, det):
     for mode in mm.MODES:
         step = cfg.OBS_EVERY if mode == "vision" else 1
         tau, k = det["per_mode"][mode]["tau"], det["per_mode"][mode]["k"]
-        _, score = whitened(m, fit_set, fit_xyn, d, xyn, mode, det["per_mode"][mode].get("w_v", 0.5))
+        pm = det["per_mode"][mode]
+        _, score, _ = whitened(m, fit_set, fit_xyn, d, xyn, mode, pm.get("w_v", 0.5), pm.get("temp"))
         for i in range(len(d["keys"])):
             run, alarm = 0, None
             for n in range(step, E.T_MAX + 1, step):
@@ -124,9 +132,9 @@ def main():
 
     hist = []
     for mode in mm.MODES:
-        cls, _ = whitened(m, tr, xyn_fit, te, xyn_p, mode, det["per_mode"][mode].get("w_v", 0.5))
+        cls, _, vest = whitened(m, tr, xyn_fit, te, xyn_p, mode, det["per_mode"][mode].get("w_v", 0.5))
         for n in [f for f in FRAMES if f <= E.T_MAX]:
-            hist.append(accuracy_row(mode, n, cls[:, n - 1] // 2, cls[:, n - 1] % 2, te))
+            hist.append(accuracy_row(mode, n, cls[:, n - 1] // 2, cls[:, n - 1] % 2, te, None if vest is None else vest[:, n - 1]))
     for mode, key in (("nn_vision", "zn"), ("nn_proprio", "qn")):
         for n in FRAMES:
             hist.append(accuracy_row(mode, n, *nn_decide(tr, te, key, n, xy_p), te))
@@ -135,6 +143,9 @@ def main():
         print(f"{mode:15s} frames: target/speed/joint/pain  " + "  ".join(
             f"{h['frames']}:{h['target_acc']:.0f}/{h['speed_acc']:.0f}/{h['joint_acc']:.0f}/{h['pain_acc']:.0f}"
             for h in hist if h["mode"] == mode and h["frames"] in (1, 3, 5, 10, 20, 45, 90, 150)), flush=True)
+        if "speed_mae_cms" in hist[0] and mode in mm.MODES:
+            print(f"{'':15s} speed estimate MAE [cm/s]  " + "  ".join(
+                f"{h['frames']}:{h['speed_mae_cms']:.2f}" for h in hist if h["mode"] == mode and h["frames"] in (3, 5, 10, 20, 45, 90, 150, 240)), flush=True)
         if "joint_acc_target_moved" in hist[0]:
             print(f"{'':15s} joint acc, target = moved (novel) / anchor object  " + "  ".join(
                 f"{h['frames']}:{h['joint_acc_target_moved']:.0f}/{h['joint_acc_target_anchor']:.0f}"
@@ -147,9 +158,11 @@ def main():
     mean_z, mean_q = tr["zn"].mean(0), tr["qn"].mean(0)
     with torch.no_grad():
         for mode, target in (("vision", "proprio"), ("proprio", "vision")):
-            it, sp, _, _ = mm.decide(mm.hypothesis_losses(m, te, xyn_p, PRED_FROM, mode))
+            L = mm.hypothesis_losses(m, te, xyn_p, PRED_FROM, mode)
+            it, _, _, _ = mm.decide(L)
+            sp = mm.best_speed_context(L)
             it_t = torch.as_tensor(it, device=device)
-            c = m.context(it_t, torch.as_tensor(sp, device=device), te["static_n"], xyn_p[torch.arange(len(it)), it_t])
+            c = m.context(it_t, sp, te["static_n"], xyn_p[torch.arange(len(it)), it_t])
             y = m.run(c, T, te["zn"][:, :PRED_FROM] if mode == "vision" else None,
                       te["qn"][:, :PRED_FROM] if mode == "proprio" else None, cfg.OBS_EVERY, 1)
             pred, true, ref = ((y[:, :, mm.NV:], te["qn"], mean_q) if target == "proprio" else (y[:, :, :mm.NV], te["zn"], mean_z))

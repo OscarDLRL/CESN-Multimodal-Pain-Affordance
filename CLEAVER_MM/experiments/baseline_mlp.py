@@ -34,7 +34,8 @@ T = E.T_MAX
 HIDDEN, LR = 256, 1e-3
 GRID = [dict(window=w, epochs=ep, wd=wd) for w in (10, 30, 60) for ep in (100, 300) for wd in (1e-3, 1e-2)]
 TAUS, KS = [0.0, 0.2, 0.4, 0.6, 0.8, 0.9, 0.95], [2, 3, 5]
-RULE = torch.as_tensor(E.RULE.reshape(-1))
+# 6 classes = object x speed class (speed class = fast / at or above the pain speed in the continuous task)
+RULE = torch.tensor([[cfg.pain_rule(i, c) for c in (0, 1)] for i in range(len(cfg.ITEMS))]).bool().reshape(-1)
 
 
 def tag(h):

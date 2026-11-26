@@ -25,7 +25,7 @@ from CLEAVER_MM.experiments.three_selection import perceived
 from CLEAVER_MM.perception_three import ScenePerception
 
 OUT = cfg.MM_RESULTS / "early_decision"
-T_MAX = 150
+T_MAX = cfg.DECISION_HORIZON
 NV, NP = mm.NV, mm.NP
 # Reservoir warm-up (10/30/60 steps with context + first observation held before t=0, in fit and
 # inference) was tried and HURT: vision+proprio joint accuracy at 10 steps 75% -> 59-60% (CV).
@@ -35,7 +35,11 @@ NV, NP = mm.NV, mm.NP
 DISC = False
 SIGNAL = "white"  # the detector frozen for evaluation (whitened generative inversion)
 W_VISION = [0.1, 0.25, 0.5, 0.75]  # fusion weight of the vision loss (vision + proprio), chosen by CV
-RULE = np.array([[cfg.pain_rule(i, s) for s in range(2)] for i in range(len(cfg.ITEMS))], bool)
+# Continuous speed only: the margin score compares neighbouring grid speeds across the pain threshold
+# (near-zero margin even when the estimated speed is far above it: brick stopped 50% on validation), so
+# the posterior score is added as a candidate, its temperature chosen by the same CV.
+TEMPS = [0.01, 0.03, 0.1, 0.3, 1.0]
+RULE = mm.hyp_rule("cpu").numpy()  # [I, S] pain under each (object, speed) hypothesis
 
 
 def layouts_of(pairs):
@@ -56,8 +60,7 @@ def folds(lays):
 def residual_var(m, d, xyn_true, mode, T=T_MAX, floor=1e-3):
     """Per-step, per-dimension residual variance of the CESN on TRAIN under the true hypothesis
     (same observation schedule as the decision) -> [T, NV+NP]."""
-    c = m.context(torch.as_tensor(d["item"], device=m.device), torch.as_tensor(d["speed"], device=m.device),
-                  d["static_n"], xyn_true)
+    c = m.context(torch.as_tensor(d["item"], device=m.device), mm.true_speed(d, m.device), d["static_n"], xyn_true)
     obs_v, obs_p = mm.MODES[mode]["v"], mm.MODES[mode]["p"]
     y = m.run(c, T, d["zn"][:, :T] if obs_v else None, d["qn"][:, :T] if obs_p else None, cfg.OBS_EVERY, 1)
     r2 = (y - torch.cat([d["zn"][:, :T], d["qn"][:, :T]], -1)).square().mean(0)
@@ -69,13 +72,15 @@ def gen_parts(m, d, xyn, mode, T=T_MAX, var=None):
     """Per-modality cumulative prefix losses (vision, proprio; None if not observed), each [I*2*B, T].
     var [T, NV+NP]: if given, squared errors are divided by it (whitened, likelihood-like)."""
     B, I = len(d["keys"]), len(cfg.ITEMS)
-    item = torch.arange(I, device=m.device).repeat_interleave(2 * B)
-    sp = torch.arange(2, device=m.device).repeat_interleave(B).repeat(I)
-    xy = xyn.permute(1, 0, 2).repeat_interleave(2, 0).reshape(-1, 2)
-    c = m.context(item, sp, d["static_n"].repeat(2 * I, 1), xy)
+    hyps = mm.speed_hyps(m.device)
+    S = len(hyps)
+    item = torch.arange(I, device=m.device).repeat_interleave(S * B)
+    sp = hyps.repeat_interleave(B).repeat(I)
+    xy = xyn.permute(1, 0, 2).repeat_interleave(S, 0).reshape(-1, 2)
+    c = m.context(item, sp, d["static_n"].repeat(S * I, 1), xy)
     obs_v, obs_p = mm.MODES[mode]["v"], mm.MODES[mode]["p"]
-    zo = d["zn"][:, :T].repeat(2 * I, 1, 1)
-    qo = d["qn"][:, :T].repeat(2 * I, 1, 1)
+    zo = d["zn"][:, :T].repeat(S * I, 1, 1)
+    qo = d["qn"][:, :T].repeat(S * I, 1, 1)
     y = m.run(c, T, zo if obs_v else None, qo if obs_p else None, cfg.OBS_EVERY, 1)
     t = torch.arange(T, device=m.device)
     w = (1 / var) if var is not None else torch.ones(T, NV + NP, device=m.device)
@@ -85,14 +90,14 @@ def gen_parts(m, d, xyn, mode, T=T_MAX, var=None):
         ev = (((y[:, :, :NV] - zo).square() * w[:, :NV]).mean(2) * seen).cumsum(1) / seen.cumsum(0).clamp(min=1)
     if obs_p:
         ep = ((y[:, :, NV:] - qo).square() * w[:, NV:]).mean(2).cumsum(1) / (t + 1).float()
-    return ev, ep, (I, B, T)
+    return ev, ep, (I, S, B, T)
 
 
 def combine(parts, w_v=0.5):
     """[B, T, I, 2] prefix losses; with both modalities: w_v * vision + (1 - w_v) * proprio."""
-    ev, ep, (I, B, T) = parts
+    ev, ep, (I, S, B, T) = parts
     loss = ep if ev is None else ev if ep is None else w_v * ev + (1 - w_v) * ep
-    return loss.view(I, 2, B, T).permute(2, 3, 0, 1)
+    return loss.view(I, S, B, T).permute(2, 3, 0, 1)
 
 
 def gen_losses(m, d, xyn, mode, T=T_MAX, var=None, w_v=0.5):
@@ -100,13 +105,39 @@ def gen_losses(m, d, xyn, mode, T=T_MAX, var=None, w_v=0.5):
     return combine(gen_parts(m, d, xyn, mode, T, var), w_v)
 
 
-def gen_score(L):
-    """[B, T, I, 2] -> joint class [B, T] (i*2+s), pain score [B, T]."""
-    B, T = L.shape[:2]
+def gen_score(L, temp=None):
+    """[B, T, I, S] -> joint class [B, T] (object * 2 + speed class), pain score [B, T].
+    temp None: margin score (best safe vs best painful hypothesis). temp > 0: posterior score
+    P(pain) - P(safe) with P(h) proportional to exp(-L_h / temp) over all hypotheses; needed when
+    neighbouring hypotheses straddle the pain threshold (continuous speed grid)."""
+    B, T, I, S = L.shape
     flat = L.reshape(B, T, -1)
     rule = torch.as_tensor(RULE.reshape(-1), device=L.device)
-    lp, ls = flat[..., rule].min(-1).values, flat[..., ~rule].min(-1).values
-    return flat.argmin(-1).cpu().numpy(), ((ls - lp) / (ls + lp + 1e-12)).cpu().numpy()
+    best = flat.argmin(-1).cpu().numpy()
+    if temp is None:
+        lp, ls = flat[..., rule].min(-1).values, flat[..., ~rule].min(-1).values
+        score = (ls - lp) / (ls + lp + 1e-12)
+    else:
+        p = torch.softmax(-(flat - flat.min(-1, keepdim=True).values) / temp, -1)
+        score = p[..., rule].sum(-1) - p[..., ~rule].sum(-1)
+    return (best // S) * 2 + mm.speed_class(best % S), score.cpu().numpy()
+
+
+def parse_signal(name):
+    """'white', 'white_wv0.1', 'white_wv0.1_T0.03' -> (w_v, temp)."""
+    w_v, temp = 0.5, None
+    for part in name.split("_")[1:]:
+        if part.startswith("wv"):
+            w_v = float(part[2:])
+        elif part.startswith("T"):
+            temp = float(part[1:])
+    return w_v, temp
+
+
+def gen_speed(L):
+    """[B, T, I, S] -> estimated speed [B, T] in cm/s (continuous task) of the best hypothesis."""
+    B, T, I, S = L.shape
+    return mm.speed_grid_cms()[(L.reshape(B, T, -1).argmin(-1) % S).cpu().numpy()]
 
 
 class Discriminative:
@@ -203,6 +234,10 @@ def main():
             signals = [("gen", cls_g, sc_g), ("white", *gen_score(combine(parts)))]
             if mode == "vision+proprio":  # fusion weight of vision, chosen by this CV
                 signals += [(f"white_wv{w}", *gen_score(combine(parts, w))) for w in W_VISION if w != 0.5]
+            if cfg.CONTINUOUS_SPEED:  # posterior score, temperature chosen by this CV
+                for w in (W_VISION if mode == "vision+proprio" else [0.5]):
+                    L = combine(parts, w)
+                    signals += [(f"white_wv{w}_T{t}", *gen_score(L, t)) for t in TEMPS]
             if DISC:
                 dsc = Discriminative(m)
                 dsc.fit(tr, xyn_tr, mode)
@@ -226,7 +261,8 @@ def main():
         print(f"{name:4s} {mode:15s} joint acc n2..120: " + " ".join(f"{n}:{acc[n - 1]:.0f}" for n in (2, 3, 5, 10, 15, 20, 30, 60, 120))
               + f" | max SAFE score at n=2,5,10,20: " + " ".join(f"{safe[:, n - 1].max():+.2f}" for n in (2, 5, 10, 20)), flush=True)
         step = cfg.OBS_EVERY if mode == "vision" else 1
-        taus = [0.0, 0.2, 0.4, 0.6] if name == "disc" else [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]
+        taus = ([0.0, 0.2, 0.4, 0.6] if name == "disc" else [0.0, 0.2, 0.4, 0.6, 0.8, 0.9] if "_T" in name
+                else [0.1, 0.2, 0.3, 0.4, 0.5, 0.6])
         for r in detector(sc, contact, pain, taus, [2, 3, 5], step):
             det_rows.append(dict(signal=name, mode=mode, **r))
     csv_write(OUT / "accuracy_cv.csv", acc_rows)
@@ -251,15 +287,15 @@ def main():
         cand = [r for r in det_rows if r["mode"] == mode and (r["signal"] == SIGNAL or r["signal"].startswith(SIGNAL + "_wv"))]
         ok = [r for r in cand if r["false_alarm"] == 0] or cand
         b = max(ok, key=lambda r: (-r["false_alarm"], r["detect_in_time"], r["median_lead"] or 0, early[(r["signal"], mode)]))
-        w_v = float(b["signal"].split("_wv")[1]) if "_wv" in b["signal"] else 0.5
-        chosen[mode] = dict(tau=b["tau"], k=b["k"], w_v=w_v, cv_detect=b["detect_in_time"], cv_false_alarm=b["false_alarm"],
+        w_v, temp = parse_signal(b["signal"])
+        chosen[mode] = dict(tau=b["tau"], k=b["k"], w_v=w_v, temp=temp, cv_detect=b["detect_in_time"], cv_false_alarm=b["false_alarm"],
                             cv_lead=b["median_lead"], cv_early_acc=early[(b["signal"], mode)])
-        print(f"CHOSEN {mode:15s} w_v={w_v} tau={b['tau']} K={b['k']}: detect {b['detect_in_time']:.0f}% FA {b['false_alarm']:.0f}% "
+        print(f"CHOSEN {mode:15s} w_v={w_v} temp={temp} tau={b['tau']} K={b['k']}: detect {b['detect_in_time']:.0f}% FA {b['false_alarm']:.0f}% "
               f"lead {b['median_lead']} | early joint acc (n2..20) {early[(b['signal'], mode)]:.1f}%", flush=True)
     (OUT / "detector_selected.json").write_text(json.dumps(dict(
         signal=SIGNAL, per_mode=chosen, criterion="leave-one-layout-out CV on train+validation: false alarms == 0, "
         "then max detection in time, then max lead, then early accuracy; whitened likelihood; vision+proprio fusion "
-        "weight w_v chosen among W_VISION by the same criterion"), indent=2))
+        "weight w_v (and, continuous speed only, posterior-score temperature) chosen by the same criterion"), indent=2))
     print("saved", OUT / "detector_selected.json", flush=True)
 
 
