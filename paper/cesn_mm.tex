@@ -173,6 +173,34 @@ that object's training positions. Layouts, splits and the test set were fixed be
 
 % ==================================================
 \section{Methodology}
+\subsection{Background: How a CESN Learns and Predicts}
+\label{sec:background}
+An echo state network is a recurrent state machine. Its state $r_t\in\mathbb R^N$ is updated once per
+control step from the previous state and the current inputs,
+\begin{equation}
+r_t=(1-\alpha)\,r_{t-1}+\alpha\tanh\!\left(W r_{t-1}+W_c q+W_f u_{t-1}+b\right),\qquad r_0=0,
+\label{eq:esn}
+\end{equation}
+and a linear readout maps the state to the next observation, $\hat y_t=W_{out}^T[1,r_t^T]^T$. The
+recurrent, context and feedback weights $W$, $W_c$, $W_f$ are random and fixed; only $W_{out}$ is
+learned. $W$ is scaled to a spectral radius below one and $\alpha$ is a leak rate, so the state is a
+fading memory of the past inputs and forgets its initial value (echo state property~\cite{jaeger2001}).
+In a contextual ESN (CESN) the context $q$ is held constant over an episode and selects which trajectory
+the network generates; $u_{t-1}$ is the observation fed back into the reservoir.
+
+A state is never requested directly: $r_t$ exists only as the result of running
+Eq.~\eqref{eq:esn} from $r_0=0$ through steps $1,\dots,t$ with the inputs of those steps. Learning
+therefore runs every training episode from its start to its end with the true observations fed back
+(teacher forcing), stores the state of every step, and fits the readout in one ridge regression from
+the stored states $F$ to the observations $Y$ of the same steps,
+$W_{out}=(F^TF+\lambda I)^{-1}F^TY$. There are no epochs and no gradients through time. Prediction runs
+the same recursion from $r_0=0$ over the observed prefix. The CESN is thus a next-step predictor: the state
+built from the observations up to $t-1$ predicts $y_t$, and $y_t$, once observed, enters the state for
+step $t+1$. When an observation is not available (between camera frames, for a modality that is not
+observed, or in the future) the prediction $\hat y_t$ is fed back instead, and the network runs as a
+generator. Inference inverts this generator: under each hypothesised context the CESN is run over the
+observed prefix, and the context whose predictions match the observations best is taken.
+
 \subsection{Architecture}
 The visual representation is the dual-encoder autoencoder of CESN-Vision (static latent $z_s$ of the
 reference image, dynamic latent $z_d(t)$ of the residual, motion-gated decoder), retrained on the new
@@ -258,6 +286,24 @@ a(n)=\frac{\min_{h\,\in\,\mathrm{safe}}L_h-\min_{h\,\in\,\mathrm{pain}}L_h}
 and the robot stops after $K$ consecutive decisions with $a>\tau$. Since the prediction at step $t$ only
 uses observations before $t$, one forward run per hypothesis yields the loss of every prefix by
 cumulative sums.
+
+\subsection{Observation Modes and Leakage Control}
+\label{sec:modes}
+One CESN is fitted, teacher forced on both modalities, and evaluated in three observation modes:
+vision only, proprioception only, and both. The modes differ only in which observed sequences enter the
+recursion of Eq.~\eqref{eq:esn} at test time. In the vision-only mode the joint angles of the test
+episode are never read: from the first step, the proprioceptive feedback $u^p$ is the CESN's own
+prediction, and the prefix loss contains only the visual term; the proprioception-only mode is
+symmetric. What all modes share is the static scene context from the first frame ($z_s$ and the
+perceived object positions), so ``proprioception only'' means joint angles plus one initial image, and
+never camera frames during the motion. Normalisation statistics, the whitening variances, the
+perception templates and the readout come from training data only, the detector settings from
+cross-validation over training layouts, and the test labels are used only for scoring. As an empirical
+check, we replaced the unobserved modality of every test episode by Gaussian noise (s.d.\ 10 in
+normalised units): every decision score of the vision-only and proprioception-only modes stayed
+identical (largest change 0). Training with both modalities and testing with one is a distribution shift
+against the single-modality modes, not in their favour: where training gave the reservoir true values,
+it now receives its own predictions.
 
 \subsection{Selection Protocol}
 Nothing is selected on the test set. Leak and proprioceptive gain are chosen on the validation layouts
@@ -571,10 +617,58 @@ cheaper per training as well (2.1 times less GPU energy).
 \label{fig:cost}
 \end{figure}
 
+\subsection{One State for Both Modalities}
+\label{sec:shared}
+Deep Modality Blending Networks (DMBN)~\cite{seker2022dmbn} encode each modality separately, blend the
+encodings into one shared latent with random weights during training, and decode every modality from
+that latent, so that any subset of observed modalities predicts all of them. The CESN has the same
+structure without a learned encoder: each modality enters one reservoir through its own feedback
+weights, a single readout predicts both modalities from the shared state, and a missing modality is
+replaced by its own prediction. Unlike DMBN, it is trained only with both modalities present.
+
+To test whether the state is really shared, we ran the CESN under the true hypothesis on the test set
+with both modalities, with one, and with none (context only, the network feeding back its own
+predictions), and compared the predictions of each modality (Table~\ref{tab:shared}). Information can
+reach the readout of an unobserved modality only through the reservoir state, so cross-modal transfer
+shows as an error below the no-observation run. We also measured how much of the observation-driven part
+of the state, the difference between the runs with both modalities and with none, one modality alone
+reproduces: $1-\lVert r^{(m)}-r^{(vp)}\rVert^2/\lVert r^{(\varnothing)}-r^{(vp)}\rVert^2$.
+
+\begin{table}[H]
+\centering
+\caption{Shared state, test, true hypothesis: NRMSE of each predicted modality (vision / proprioception)
+under each observation condition, and fraction of the state recovered by one modality.}
+\label{tab:shared}
+\begin{tabular}{lcc}
+\toprule
+Observed & First 30 steps & Whole episode\\\midrule
+Both & 0.046 / 0.075 & 0.135 / 0.119\\
+Proprioception only & \textbf{0.051} / 0.076 & \textbf{0.396} / 0.160\\
+Vision only & 0.079 / \textbf{0.263} & 0.729 / \textbf{1.576}\\
+None (context only) & 0.087 / 0.260 & 1.021 / 1.702\\
+Training mean & 0.311 / 0.937 & 0.881 / 0.756\\\midrule
+State recovered, proprioception only & 99.9\,\% & 98.7\,\%\\
+State recovered, vision only & 0.4\,\% & 5.6\,\%\\\bottomrule
+\end{tabular}
+\end{table}
+
+The state is shared but the sharing is one-sided. Joint angles alone bring the state to where both
+modalities bring it, and the CESN then predicts the camera latents almost as well as when it sees them
+(0.051 vs.\ 0.046 over the first 30 steps, against 0.087 without observations): proprioception reaches
+vision through the reservoir. The camera barely moves the state, so with vision alone the joint
+prediction is no better than without any observation (0.263 vs.\ 0.260). The vision-only mode decides
+mainly through its loss, the match between observed latents and the latents generated under each
+context, rather than through visual feedback. The joint-velocity proprioception was given a gain of
+$\gamma_p=3$ by the validation; the visual gain $\gamma_v$ was never selected, and training with one
+modality withheld at random, as DMBN does, is the direct way to make the sharing symmetric.
+
 \subsection{Cross-Modal Prediction}
 \label{sec:cross}
 After 30 observed steps of one modality, the CESN predicts the other under the inferred hypothesis
-(Table~\ref{tab:cross}). Within the observed window the prediction is accurate. Beyond it, the
+(Table~\ref{tab:cross}). The context-free mean of Table~\ref{tab:cross} is a weak reference: under the right
+hypothesis, the CESN without any observation already predicts the joints over the first 30 steps with
+NRMSE 0.26 (Table~\ref{tab:shared}), so the gain from vision to joints comes from the context, not from
+the visual observations. Within the observed window the prediction is accurate. Beyond it, the
 configuration with joint differences is worse than the context-free mean of the training sequences;
 without them (1500 units) it was better (vision $\rightarrow$ joints 0.55 vs.\ 0.78). The larger reservoir
 made the future prediction from vision worse (1.86 against 1.13 with 1500 units). Early decisions and
@@ -592,6 +686,60 @@ Vision $\rightarrow$ proprioception & 0.31 / 0.94 & 1.86 / 0.72\\
 Proprioception $\rightarrow$ vision & 0.05 / 0.31 & 1.04 / 0.94\\\bottomrule
 \end{tabular}
 \end{table}
+
+\subsection{Robustness to Sensor Noise}
+\label{sec:noise}
+All results above use noiseless simulated sensors. We added Gaussian noise to the recorded test episodes:
+on the seven joint angles at every step, with the joint differences recomputed from the noisy angles as
+a robot would, and on the camera pixels of every frame (images in $[0,1]$, clipped and quantised to
+8~bit), re-encoded by the frozen autoencoder, so that $z_s$, $z_d$ and the object perception all see it.
+The CESN and its detector are those of the clean evaluation (Table~\ref{tab:noise}).
+
+\begin{table}[H]
+\centering
+\caption{Sensor noise on the test set, deployed CESN: painful episodes stopped in time (\%) per
+observation mode (vision / proprioception / both), and false alarms of the fused mode.}
+\label{tab:noise}
+\begin{tabular}{lcc}
+\toprule
+Noise & Stopped V / P / V+P & False V+P\\\midrule
+None & 70.4 / 100 / 100 & 0.0\\
+Joints $\sigma=10^{-4}$\,rad & 70.4 / 96.3 / 98.1 & 0.0\\
+Joints $\sigma=3\cdot10^{-4}$\,rad & 70.4 / 20.4 / 22.2 & 0.0\\
+Joints $\sigma=10^{-3}$\,rad & 70.4 / 0.0 / 0.0 & 0.0\\
+Pixels $\sigma=0.05$ & 64.8 / 100 / 100 & 0.0\\
+Pixels $\sigma=0.1$ & 50.0 / 100 / 100 & 0.0\\
+Pixels $\sigma=0.2$ & 1.9 / 68.5 / 64.8 & 0.0\\\bottomrule
+\end{tabular}
+\end{table}
+
+Camera noise is tolerated well: with both modalities every painful episode is still stopped at
+$\sigma=0.1$, and the fused mode only fails at $\sigma=0.2$, where vision alone is at chance. Joint noise
+breaks the system at a level comparable to real joint encoders: $3\cdot10^{-4}$\,rad ($0.02^\circ$)
+lowers detection to about 20\,\%, while the target and speed are still identified in 86\,\% of the
+episodes after 20 steps; the detector, tuned on noiseless scores, no longer reaches its threshold. The
+weak point is the velocity channel: the per-step joint differences have a standard deviation of only
+0.6--5\,mrad, so noise on two consecutive angles swamps them. On validation, noise of $10^{-2}$\,rad on
+the angles alone, with clean differences, still left 89\,\% of the painful episodes stopped, whereas the
+same noise on the differences alone stopped none. Fusion does not fall back on the intact modality:
+with noisy joints, vision + proprioception stops fewer episodes than vision alone, because the fusion
+weight chosen on clean data trusts proprioception (vision weight 0.1).
+
+\paragraph{Training on noisy copies}
+Feeding noise into an echo state network during teacher forcing is a known way to make its feedback
+loop robust to its own prediction errors~\cite{jaeger2001,lukosevicius2012}. We trained two further
+CESNs on the clean episodes plus two noisy copies of each, the noisy observations fed back into the
+reservoir and the readout targets kept clean, at $(\sigma_q,\sigma_{px})=(0.003, 0.02)$ and
+$(0.01, 0.05)$, levels fixed before the test; each got its own detector by layout cross-validation at
+its training noise. Both were worse everywhere, including at the noise they were trained on: their
+cross-validated detection was 29\,\% and 14\,\% (99\,\% for the clean CESN), and on the clean test set
+they stopped 74\,\% and 76\,\% of the painful episodes with 6\,\% and 52\,\% false alarms. At these levels
+the joint differences carry no information, so the noisy copies teach the readout to ignore the
+proprioceptive dynamics rather than to filter them. Robustness requires a velocity estimate that
+averages over several steps, or noise levels matched to real encoders; a noise model of the real
+robot is needed before this can be settled. The generative structure offers a fallback the current
+detector does not use: a modality whose whitened prediction error becomes implausible can be replaced
+by the CESN's own prediction, as in the single-modality modes.
 
 \subsection{Continuous Approach Speed}
 \label{sec:speed}
@@ -702,8 +850,10 @@ The experiments use a fixed camera, planned straight reaches from three robot st
 by a fixture, and a declared pain rule (backed by, but not derived from, the contact impulse). The test
 set has 54 painful episodes in 18 scene groups, so the confidence intervals are wide; seed variability
 is reported for the CESN but not for the MLP. The closed loop replays recorded plans with a stop, so the
-observations before the alarm equal the recorded ones; perturbations, noise and replanning are
-untested. The detector interrupts rather than replans the motion. Vision alone does not interpolate well,
+observations before the alarm equal the recorded ones; perturbations and replanning are untested. With
+joint differences as proprioception, the detector fails under joint noise of $3\cdot10^{-4}$\,rad, and
+training on noisy copies did not help (Sec.~\ref{sec:noise}). The shared state is driven almost only by
+proprioception (Sec.~\ref{sec:shared}). The detector interrupts rather than replans the motion. Vision alone does not interpolate well,
 and the perception error for the cleaver (15.5\,mm) is the largest of the three objects. A nearest
 neighbour on raw proprioception remains faster at identifying target and speed in this dataset.
 
@@ -720,12 +870,26 @@ threshold. Enumerating the hypotheses was as accurate as gradient
 optimisers at a fraction of their cost. In closed loop, the robot avoided every painful contact in both
 tasks, with one false stop in 108 safe approaches (a brick just below the speed threshold), and the
 results hold across reservoir seeds (two speeds: 99.3\,\% stopped, 1.1\,\% false alarms; continuous
-speed: 100\,\% and 0.7\,\%). Open problems are the slow early
-identification compared with a nearest neighbour on proprioception, vision-only inference, and
-long-horizon cross-modal prediction, for which a reservoir with two time scales is the next step.
+speed: 100\,\% and 0.7\,\%). Proprioception reaches the visual prediction through the shared reservoir
+state, but vision barely shapes that state. Camera noise is tolerated, joint noise of the size of real
+encoder noise is not, because the joint differences amplify it, and training on noisy copies did not
+fix this. Open problems are a noise-robust velocity estimate, symmetric sharing between modalities
+(e.g.\ training with one modality withheld, as in DMBN), the slow early identification compared with a
+nearest neighbour on proprioception, vision-only inference, and long-horizon cross-modal prediction,
+for which a reservoir with two time scales is the next step.
 
 \section*{Code Availability}
 Source code, data-generation scripts and evaluation scripts: \TBD[: repository URL], branch
 \texttt{three-objects-dense}, commit \TBD. Every figure and table is regenerated with
 \texttt{CLEAVER\_MM\_TASK=dense python -m CLEAVER\_MM.reproduce}.
+\begin{thebibliography}{9}
+\bibitem{jaeger2001} H.~Jaeger, ``The `echo state' approach to analysing and training recurrent neural
+networks,'' GMD Report 148, German National Research Center for Information Technology, 2001.
+\bibitem{lukosevicius2012} M.~Luko\v{s}evi\v{c}ius, ``A practical guide to applying echo state
+networks,'' in \emph{Neural Networks: Tricks of the Trade}, 2nd ed., Springer, 2012, pp.~659--686.
+\bibitem{seker2022dmbn} M.~Y.~Seker, A.~Ahmetoglu, Y.~Nagai, M.~Asada, E.~Oztop and E.~Ugur, ``Imitation
+and mirror systems in robots through Deep Modality Blending Networks,'' \emph{Neural Networks}, vol.~146,
+pp.~22--35, 2022.
+\end{thebibliography}
+
 \end{document}

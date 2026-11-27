@@ -1,0 +1,74 @@
+{
+  "task": "dense",
+  "reservoir": 3000,
+  "episodes": 108,
+  "steps": 222,
+  "nrmse": {
+    "first 30 steps": {
+      "both": {
+        "vision": 0.04571940749883652,
+        "proprio": 0.07516185194253922
+      },
+      "vision": {
+        "vision": 0.07857546955347061,
+        "proprio": 0.2629684507846832
+      },
+      "proprio": {
+        "vision": 0.05108591169118881,
+        "proprio": 0.07554420083761215
+      },
+      "none": {
+        "vision": 0.08734582364559174,
+        "proprio": 0.25959911942481995
+      },
+      "training_mean": {
+        "vision": 0.3106529712677002,
+        "proprio": 0.9370526075363159
+      }
+    },
+    "whole episode": {
+      "both": {
+        "vision": 0.13510626554489136,
+        "proprio": 0.11925939470529556
+      },
+      "vision": {
+        "vision": 0.7290470600128174,
+        "proprio": 1.5757697820663452
+      },
+      "proprio": {
+        "vision": 0.39578697085380554,
+        "proprio": 0.15997983515262604
+      },
+      "none": {
+        "vision": 1.0212393999099731,
+        "proprio": 1.7020487785339355
+      },
+      "training_mean": {
+        "vision": 0.8805644512176514,
+        "proprio": 0.756324052810669
+      }
+    }
+  },
+  "recovered_state": {
+    "first 30 steps": {
+      "vision": 0.00395435094833374,
+      "proprio": 0.9994216561317444,
+      "none": 0.0
+    },
+    "whole episode": {
+      "vision": 0.055563926696777344,
+      "proprio": 0.986825704574585,
+      "none": 0.0
+    }
+  },
+  "leakage": {
+    "vision": {
+      "replaced": "qn",
+      "max_abs_score_change": 0.0
+    },
+    "proprio": {
+      "replaced": "zn",
+      "max_abs_score_change": 0.0
+    }
+  }
+}

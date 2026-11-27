@@ -1,0 +1,106 @@
+{
+  "train_noise": {
+    "clean": [
+      0.0,
+      0.0
+    ],
+    "low": [
+      0.003,
+      0.02
+    ],
+    "high": [
+      0.01,
+      0.05
+    ]
+  },
+  "copies": 2,
+  "per_model": {
+    "clean": {
+      "vision": {
+        "tau": 0.5,
+        "k": 3,
+        "w_v": 0.5,
+        "temp": null,
+        "cv_detect": 66.66666666666666,
+        "cv_false_alarm": 0.0,
+        "cv_early_acc": 40.35493827160494
+      },
+      "proprio": {
+        "tau": 0.3,
+        "k": 5,
+        "w_v": 0.5,
+        "temp": null,
+        "cv_detect": 99.07407407407408,
+        "cv_false_alarm": 0.0,
+        "cv_early_acc": 64.58333333333334
+      },
+      "vision+proprio": {
+        "tau": 0.3,
+        "k": 3,
+        "w_v": 0.1,
+        "temp": null,
+        "cv_detect": 99.07407407407408,
+        "cv_false_alarm": 0.0,
+        "cv_early_acc": 64.2746913580247
+      }
+    },
+    "low": {
+      "vision": {
+        "tau": 0.3,
+        "k": 5,
+        "w_v": 0.5,
+        "temp": null,
+        "cv_detect": 34.25925925925926,
+        "cv_false_alarm": 0.0,
+        "cv_early_acc": 28.549382716049383
+      },
+      "proprio": {
+        "tau": 0.3,
+        "k": 2,
+        "w_v": 0.5,
+        "temp": null,
+        "cv_detect": 8.333333333333332,
+        "cv_false_alarm": 0.0,
+        "cv_early_acc": 19.83024691358025
+      },
+      "vision+proprio": {
+        "tau": 0.3,
+        "k": 2,
+        "w_v": 0.5,
+        "temp": null,
+        "cv_detect": 28.703703703703702,
+        "cv_false_alarm": 0.0,
+        "cv_early_acc": 26.620370370370367
+      }
+    },
+    "high": {
+      "vision": {
+        "tau": 0.4,
+        "k": 5,
+        "w_v": 0.5,
+        "temp": null,
+        "cv_detect": 0.0,
+        "cv_false_alarm": 0.0,
+        "cv_early_acc": 17.978395061728396
+      },
+      "proprio": {
+        "tau": 0.2,
+        "k": 3,
+        "w_v": 0.5,
+        "temp": null,
+        "cv_detect": 13.88888888888889,
+        "cv_false_alarm": 0.0,
+        "cv_early_acc": 16.358024691358022
+      },
+      "vision+proprio": {
+        "tau": 0.2,
+        "k": 2,
+        "w_v": 0.25,
+        "temp": null,
+        "cv_detect": 13.88888888888889,
+        "cv_false_alarm": 0.0,
+        "cv_early_acc": 16.97530864197531
+      }
+    }
+  }
+}

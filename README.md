@@ -141,6 +141,17 @@ steps (two speeds) and 62 / 41 (continuous); every alarm but one on the same ste
 (layout, start) groups: two speeds 99.3 +- 1.7% stopped, 1.1 +- 2.5% false alarms; continuous speed
 100 +- 0% and 0.7 +- 1.0% (`SEEDS.md` per task).
 
+## Shared state, leakage and sensor noise (dense)
+`experiments/shared_state.py`: under the true hypothesis, proprioception alone reproduces 99.9% of the
+reservoir state reached with both modalities and predicts the camera latents almost as well as seeing
+them (NRMSE 0.051 vs 0.046, first 30 steps; 0.087 without observations); vision alone moves the state by
+0.4% and does not improve the joint prediction (0.263 vs 0.260): the sharing is one-sided. Replacing the
+unobserved modality of the test set by noise leaves every single-modality decision score unchanged.
+`experiments/noise_robustness.py`: camera noise is tolerated (vision + proprio 100% stopped up to pixel
+s.d. 0.1); joint noise of 3e-4 rad drops it to 22% because the joint differences amplify it (angles alone
+survive 1e-2 rad on validation). CESNs trained on noisy copies (0.003 rad / 0.02 and 0.01 rad / 0.05)
+were worse everywhere, also at their own training noise.
+
 ## Negative results kept on record
 - Linear state head on the AE (`--state-weight --state-linear`): did not remove the gripper offset on
   the triangle layouts; the cause was position coverage, which the dense layouts fixed.
