@@ -20,3 +20,4 @@ __pycache__/
 # generated outputs: only the final figures/results are versioned
 /CLEAVER_MM/outputs/*
 !/CLEAVER_MM/outputs/final/
+paper/*.zip

@@ -2,34 +2,34 @@
   "signal": "white",
   "per_mode": {
     "vision": {
-      "tau": 0.4,
+      "tau": 0.6,
       "k": 5,
       "w_v": 0.5,
       "temp": null,
-      "cv_detect": 69.44444444444444,
+      "cv_detect": 62.03703703703704,
       "cv_false_alarm": 0.0,
       "cv_lead": 22.0,
-      "cv_early_acc": 35.3395061728395
+      "cv_early_acc": 41.28086419753086
     },
     "proprio": {
-      "tau": 0.5,
+      "tau": 0.6,
       "k": 2,
       "w_v": 0.5,
       "temp": null,
       "cv_detect": 86.11111111111111,
-      "cv_false_alarm": 0.0,
-      "cv_lead": 50.0,
-      "cv_early_acc": 58.333333333333336
+      "cv_false_alarm": 0.9259259259259258,
+      "cv_lead": 51.0,
+      "cv_early_acc": 65.50925925925925
     },
     "vision+proprio": {
-      "tau": 0.3,
-      "k": 2,
-      "w_v": 0.5,
+      "tau": 0.6,
+      "k": 3,
+      "w_v": 0.1,
       "temp": null,
-      "cv_detect": 96.29629629629629,
+      "cv_detect": 88.88888888888889,
       "cv_false_alarm": 0.0,
-      "cv_lead": 51.0,
-      "cv_early_acc": 55.324074074074076
+      "cv_lead": 50.0,
+      "cv_early_acc": 65.66358024691358
     }
   },
   "criterion": "leave-one-layout-out CV on train+validation: false alarms == 0, then max detection in time, then max lead, then early accuracy; whitened likelihood; vision+proprio fusion weight w_v (and, continuous speed only, posterior-score temperature) chosen by the same criterion"

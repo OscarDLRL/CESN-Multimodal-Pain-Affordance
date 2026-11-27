@@ -1,0 +1,18 @@
+{
+  "task": "speed",
+  "episodes": 108,
+  "painful": 54,
+  "safe": 54,
+  "pain_avoided_pct": 100.0,
+  "pain_avoided_moved_pct": 100.0,
+  "pain_avoided_anchor_pct": 100.0,
+  "false_stops_pct": 0.0,
+  "safe_touched_pct": 100.0,
+  "median_lead": 66.0,
+  "min_lead": 48.0,
+  "alarms_identical_to_offline_pct": 100.0,
+  "nontarget_contacts": 0,
+  "detector_ms_mean": 2.060212769605224,
+  "detector_ms_max": 34.756228007609025,
+  "hypotheses": 75
+}

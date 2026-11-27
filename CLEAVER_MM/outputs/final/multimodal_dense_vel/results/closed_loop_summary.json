@@ -8,11 +8,11 @@
   "pain_avoided_anchor_pct": 100.0,
   "false_stops_pct": 0.0,
   "safe_touched_pct": 100.0,
-  "median_lead": 48.0,
-  "min_lead": 16.0,
+  "median_lead": 51.5,
+  "min_lead": 48.0,
   "alarms_identical_to_offline_pct": 100.0,
   "nontarget_contacts": 0,
-  "detector_ms_mean": 3.242856999091124,
-  "detector_ms_max": 116.49064999073744,
+  "detector_ms_mean": 1.506893121860899,
+  "detector_ms_max": 32.13877000962384,
   "hypotheses": 6
 }

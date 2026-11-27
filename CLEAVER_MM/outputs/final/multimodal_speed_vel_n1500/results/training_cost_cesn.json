@@ -1,0 +1,54 @@
+{
+  "reservoir": 1500,
+  "training_set_episodes": 216,
+  "cesn_config": {
+    "leak": 0.15,
+    "gain_p": 3.0,
+    "gain_v": 1.0
+  },
+  "cesn_trainable": 213994,
+  "wall": {
+    "cesn_gpu": {
+      "total_s": 1.0060947890160605,
+      "reservoir_init_s": 0.04677495200303383,
+      "fit_s": 0.9593198370130267,
+      "peak_mem_mib": 106.01611328125
+    },
+    "cesn_cpu": {
+      "total_s": 1.7337368429871276,
+      "reservoir_init_s": 0.045556890981970355,
+      "fit_s": 1.6881799520051572
+    }
+  },
+  "macs": {
+    "cesn_reservoir_dense": 132469992000,
+    "cesn_gram": 133655552712,
+    "cesn_solve": 1463312572,
+    "cesn_total": 267588857284
+  },
+  "resources": [
+    {
+      "method": "cesn",
+      "device": "cuda",
+      "reps": 20,
+      "wall_s": 1.0161579538995285,
+      "cpu_seconds": 2.5501782000000004,
+      "gpu_energy_j": 209.49075,
+      "gpu_idle_w": 118.363,
+      "gpu_energy_above_idle_j": 89.2152461025901,
+      "gpu_mem_above_data_mib": 106.564453125
+    },
+    {
+      "method": "cesn",
+      "device": "cpu",
+      "reps": 3,
+      "wall_s": 1.7476972756655111,
+      "cpu_seconds": 14.681122666666662,
+      "gpu_energy_j": 199.65666666666667,
+      "gpu_idle_w": 119.467,
+      "gpu_energy_above_idle_j": -9.13548376526495,
+      "gpu_mem_above_data_mib": 0.0
+    }
+  ],
+  "cesn_fits": 15
+}

@@ -5,44 +5,44 @@
       "method": "cesn",
       "device": "cuda",
       "reps": 20,
-      "wall_s": 1.022122324600059,
-      "cpu_seconds": 2.5451931,
-      "gpu_energy_j": 216.47480000000002,
-      "gpu_idle_w": 125.049,
-      "gpu_energy_above_idle_j": 88.65942543108723,
-      "gpu_mem_above_data_mib": 97.12548828125
+      "wall_s": 3.194904174702242,
+      "cpu_seconds": 17.568459299999997,
+      "gpu_energy_j": 632.17605,
+      "gpu_idle_w": 118.9875,
+      "gpu_energy_above_idle_j": 252.022389512617,
+      "gpu_mem_above_data_mib": 254.36376953125
     },
     {
       "method": "cesn",
       "device": "cpu",
       "reps": 3,
-      "wall_s": 2.1641674886632245,
-      "cpu_seconds": 17.947645,
-      "gpu_energy_j": 275.675,
-      "gpu_idle_w": 128.44,
-      "gpu_energy_above_idle_j": -2.2906722439045666,
+      "wall_s": 12.497096905329576,
+      "cpu_seconds": 107.86240433333334,
+      "gpu_energy_j": 369.25933333333336,
+      "gpu_idle_w": 28.751,
+      "gpu_energy_above_idle_j": 9.955300208202686,
       "gpu_mem_above_data_mib": 0.0
     },
     {
       "method": "mlp",
       "device": "cuda",
       "reps": 20,
-      "wall_s": 1.3252744320489,
-      "cpu_seconds": 1.3273106,
-      "gpu_energy_j": 458.84565000000003,
-      "gpu_idle_w": 126.116,
-      "gpu_energy_above_idle_j": 291.707339727721,
+      "wall_s": 1.1092914148990531,
+      "cpu_seconds": 1.1040356499999997,
+      "gpu_energy_j": 383.61695,
+      "gpu_idle_w": 117.689,
+      "gpu_energy_above_idle_j": 253.0655526719453,
       "gpu_mem_above_data_mib": 183.900390625
     },
     {
       "method": "mlp",
       "device": "cpu",
       "reps": 3,
-      "wall_s": 42.01765303100304,
-      "cpu_seconds": 336.4470893333333,
-      "gpu_energy_j": 2030.6646666666666,
-      "gpu_idle_w": 48.816,
-      "gpu_energy_above_idle_j": -20.469083694777964,
+      "wall_s": 40.987346685666125,
+      "cpu_seconds": 327.87151700000004,
+      "gpu_energy_j": 1136.58,
+      "gpu_idle_w": 28.341,
+      "gpu_energy_above_idle_j": -25.042392418463805,
       "gpu_mem_above_data_mib": 0.0
     }
   ],
@@ -52,38 +52,38 @@
     "wd": 0.01
   },
   "cesn_config": {
-    "leak": 0.3,
-    "gain_p": 1.0,
+    "leak": 0.15,
+    "gain_p": 3.0,
     "gain_v": 1.0
   },
-  "cesn_trainable": 214136,
+  "cesn_trainable": 427136,
   "mlp_trainable": 2250246,
   "wall": {
     "cesn_gpu": {
-      "total_s": 0.9648735510127153,
-      "reservoir_init_s": 0.05041825500666164,
-      "fit_s": 0.9144552960060537,
-      "peak_mem_mib": 97.9345703125
+      "total_s": 3.173463253013324,
+      "reservoir_init_s": 0.9638205430237576,
+      "fit_s": 2.209788351028692,
+      "peak_mem_mib": 254.490234375
     },
     "mlp_gpu": {
-      "total_s": 1.1953084220003802,
-      "peak_mem_mib": 184.259765625
+      "total_s": 1.11306614294881,
+      "peak_mem_mib": 182.681640625
     },
     "cesn_cpu": {
-      "total_s": 1.6845540430222172,
-      "reservoir_init_s": 0.05165247098193504,
-      "fit_s": 1.6258161749865394
+      "total_s": 12.720235326967668,
+      "reservoir_init_s": 1.2066889139823616,
+      "fit_s": 11.501572448993102
     },
     "mlp_cpu": {
-      "total_s": 53.351371705997735
+      "total_s": 41.744699881004635
     }
   },
   "macs": {
-    "cesn_reservoir_dense": 118105776000,
-    "cesn_reservoir_sparse_equivalent": 15635852496,
-    "cesn_gram": 119314166400,
-    "cesn_solve": 1466013258,
-    "cesn_total": 238885955658,
+    "cesn_reservoir_dense": 451995552000,
+    "cesn_reservoir_sparse_equivalent": 41968789200,
+    "cesn_gram": 454354790400,
+    "cesn_solve": 10357017258,
+    "cesn_total": 916707359658,
     "mlp_forward_per_epoch": 72891187200,
     "mlp_total": 21867356160000,
     "mlp_epochs": 100
@@ -91,34 +91,35 @@
   "scaling_gpu": [
     {
       "episodes": 54,
-      "cesn_s": 0.329493545985315,
-      "mlp_s": 0.3739142339909449
+      "cesn_s": 1.6057567850220948,
+      "mlp_s": 0.3158473710063845
     },
     {
       "episodes": 108,
-      "cesn_s": 0.566266848007217,
-      "mlp_s": 0.7181710239965469
+      "cesn_s": 2.3133169159991667,
+      "mlp_s": 0.6010643180343322
     },
     {
       "episodes": 216,
-      "cesn_s": 1.0186474150104914,
-      "mlp_s": 1.292725867999252
+      "cesn_s": 3.388496331986971,
+      "mlp_s": 1.1022144200396724
     }
   ],
   "selection_budget": {
     "cesn_fits": 15,
     "mlp_fits": 219,
-    "cesn_selection_s_gpu": 14.47310326519073,
-    "mlp_selection_s_gpu": 261.77254441808327,
+    "cesn_selection_s_gpu": 47.60194879519986,
+    "mlp_selection_s_gpu": 243.7614853057894,
     "note": "MLP fits have different windows/epochs in the grid; cost scaled with the chosen config. One CESN fit covers all three observation modes; the MLP trains one model per mode.",
     "cesn_detector": {
       "tau": 0.3,
-      "k": 5,
+      "k": 3,
       "w_v": 0.1,
-      "cv_detect": 98.14814814814815,
+      "temp": null,
+      "cv_detect": 99.07407407407408,
       "cv_false_alarm": 0.0,
-      "cv_lead": 49.0,
-      "cv_early_acc": 59.413580246913575
+      "cv_lead": 52.0,
+      "cv_early_acc": 64.27469135802468
     }
   }
 }

@@ -2,34 +2,34 @@
   "signal": "white",
   "per_mode": {
     "vision": {
-      "tau": 0.3,
-      "k": 5,
-      "w_v": 0.5,
-      "temp": null,
-      "cv_detect": 82.4074074074074,
-      "cv_false_alarm": 0.0,
-      "cv_lead": 23.0,
-      "cv_early_acc": 35.33950617283951
-    },
-    "proprio": {
-      "tau": 0.5,
+      "tau": 0.6,
       "k": 2,
       "w_v": 0.5,
       "temp": null,
-      "cv_detect": 87.03703703703704,
-      "cv_false_alarm": 0.0,
-      "cv_lead": 50.0,
-      "cv_early_acc": 59.25925925925926
+      "cv_detect": 69.44444444444444,
+      "cv_false_alarm": 0.9259259259259258,
+      "cv_lead": 37.0,
+      "cv_early_acc": 39.96913580246913
     },
-    "vision+proprio": {
+    "proprio": {
       "tau": 0.4,
       "k": 2,
       "w_v": 0.5,
       "temp": null,
       "cv_detect": 94.44444444444444,
       "cv_false_alarm": 0.0,
-      "cv_lead": 50.0,
-      "cv_early_acc": 56.79012345679013
+      "cv_lead": 52.0,
+      "cv_early_acc": 62.422839506172835
+    },
+    "vision+proprio": {
+      "tau": 0.4,
+      "k": 2,
+      "w_v": 0.5,
+      "temp": null,
+      "cv_detect": 97.22222222222221,
+      "cv_false_alarm": 0.0,
+      "cv_lead": 52.0,
+      "cv_early_acc": 60.416666666666664
     }
   },
   "criterion": "leave-one-layout-out CV on train+validation: false alarms == 0, then max detection in time, then max lead, then early accuracy; whitened likelihood; vision+proprio fusion weight w_v (and, continuous speed only, posterior-score temperature) chosen by the same criterion"

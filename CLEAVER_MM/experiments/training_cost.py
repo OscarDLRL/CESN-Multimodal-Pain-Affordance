@@ -133,7 +133,12 @@ def resources(method, device_name, reps):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--measure", nargs=3, metavar=("METHOD", "DEVICE", "REPS"), help="internal: one resource measurement")
+    ap.add_argument("--cesn-only", action="store_true",
+                    help="measure only the CESN (e.g. to compare reservoir sizes; the MLP does not depend on them) "
+                         "and write <MM_RESULTS>/training_cost_cesn.json")
     a = ap.parse_args()
+    if a.cesn_only:
+        return cesn_only()
     if a.measure:
         print("RESULT " + json.dumps(resources(a.measure[0], a.measure[1], int(a.measure[2]))), flush=True)
         return
@@ -222,6 +227,38 @@ def main():
           f"MLP {mlp_fits * by[('mlp', 'cpu')]['cpu_seconds']:.0f}")
     print("* GPU memory used by the training itself, above the data already on the GPU")
     print("saved", OUT, flush=True)
+
+
+def cesn_only():
+    """CESN part of main() only: wall time GPU/CPU, MACs, resources (own subprocess), selection budget."""
+    gpu, cpu = torch.device("cuda"), torch.device("cpu")
+    torch.set_float32_matmul_precision("high")
+    sel = json.loads((cfg.MM_RESULTS / "selection.json").read_text())["selected"]
+    rows = mm.load(cfg.OUT / "autoencoder" / cfg.AE_RUN / "latents.h5")
+    tr = mm.split(rows, ["train", "validation"])
+    mm.normalize(tr, [tr], gpu)
+    N, Tc = len(tr["keys"]), tr["zn"].shape[1]
+    res = {}
+    res["cesn_gpu"], m = median_of(lambda: time_cesn(tr, sel, gpu))
+    res["cesn_cpu"], _ = median_of(lambda: time_cesn(to(tr, cpu), sel, cpu))
+    n, D, NO = m.n, m.D, mm.NV + mm.NP
+    run_dense = N * Tc * (n * n + NO * n)
+    gram = N * Tc * (D * D + D * NO)
+    solve = D ** 3 // 3 + D * D * NO
+    meas = []
+    for dev, reps in (("cuda", 20), ("cpu", 3)):
+        p = subprocess.run([sys.executable, "-m", "CLEAVER_MM.experiments.training_cost", "--measure", "cesn", dev, str(reps)],
+                           cwd=cfg.ROOT, capture_output=True, text=True, check=True)
+        meas.append(json.loads(next(l for l in p.stdout.splitlines() if l.startswith("RESULT "))[7:]))
+    n_folds = len(E.folds(E.layouts_of(cfg.TRAIN + cfg.VALIDATION)))
+    out = dict(reservoir=n, training_set_episodes=N, cesn_config=sel, cesn_trainable=int(m.readout.numel()),
+               wall=res, macs=dict(cesn_reservoir_dense=run_dense, cesn_gram=gram, cesn_solve=solve,
+                                   cesn_total=run_dense + gram + solve),
+               resources=meas, cesn_fits=8 + n_folds + 1)
+    path = cfg.MM_RESULTS / "training_cost_cesn.json"
+    path.write_text(json.dumps(out, indent=2))
+    print(json.dumps(out, indent=2))
+    print("saved", path, flush=True)
 
 
 if __name__ == "__main__":

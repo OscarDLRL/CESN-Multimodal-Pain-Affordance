@@ -94,12 +94,15 @@ Individual scripts (all honour `CLEAVER_MM_TASK`): `experiments/three_selection.
 ## Main results (`dense`, interpolation test, 108 episodes) - full tables in `RESULTS.md`
 | observed | pain stopped in time | target moved / anchor | false alarms | median alarm step, fast pain (contact ~58) |
 |---|---|---|---|---|
-| vision (every 5 frames) | 59.3% | 38.9% / 69.4% | 0% | 40 |
-| proprioception (angles + differences) | 98.1% | 94.4% / 100% | 0% | 7 |
-| **vision + proprioception** | **100%** | 100% / 100% | **0%** | **10** |
+| vision (every 5 frames) | 70.4% | 61.1% / 75.0% | 7.4% | 25 |
+| proprioception (angles + differences) | 100% | 100% / 100% | 0% | 9 |
+| **vision + proprioception** | **100%** | 100% / 100% | **0%** | **7** |
 
-- Novel object positions are handled as well as seen ones with vision + proprioception (target and
-  speed both right in 100% / 99% of the episodes after 45 frames, moved / anchor).
+- Reservoir of 3000 units (dense and speed), chosen on validation among 1500 / 3000 / 5000 with the whole
+  selection repeated per size; the sweep is kept in `multimodal_<task>_vel_n1500/` and `_n5000/`.
+- Novel object positions are handled almost as well as seen ones with vision + proprioception (target and
+  speed both right in 97% / 100% of the episodes after 45 frames, moved / anchor).
+- The two design results below (joint velocities, fusion weight) were obtained with 1500 units.
 - Joint-velocity proprioception plus a cross-validated fusion weight (vision 0.1) raised early
   identification from 17% to 61% after 5 frames; vision alone got worse (87% -> 59% stopped in time)
   and long-horizon cross-modal prediction is no longer better than the context-free mean.
@@ -107,32 +110,36 @@ Individual scripts (all honour `CLEAVER_MM_TASK`): `experiments/three_selection.
 
 **Baseline: MLP** on the same inputs (last W steps flattened + object positions; W, epochs and weight
 decay chosen with the detector by the same CV): vision + proprioception stops 37% in time with 20% false
-alarms, proprioception 59% / 0%, vision 0% / 26%. Training cost on the same 216 episodes: the MLP needs
-92x the operations, 19x the CPU-seconds and 2.1x the GPU energy per training, and its whole selection
-took 219 trainings (100.5 kJ GPU) against 15 for the CESN (3.2 kJ): one CESN fit (a ridge solve) serves
-all three observation modes, and the detector settings are chosen without refitting.
+alarms, proprioception 59% / 0%, vision 0% / 26%. Training cost on the same 216 episodes (3000 units): the MLP
+needs 24x the operations and 3.0x the CPU-seconds per training, but the CESN uses 1.6x the GPU energy of
+one MLP training (632 vs 384 J; with 1500 units it used 2.1x less). The MLP's whole selection took 219
+trainings (84.0 kJ GPU) against 15 for the CESN (9.5 kJ; ~39 kJ counting the three reservoir sizes): one
+CESN fit (a ridge solve) serves all three observation modes, and the detector settings are chosen without
+refitting.
 
 ## Continuous approach speed (`CLEAVER_MM_TASK=speed`, `Data_makers/build_speed_touch.py`)
 Cruise speed drawn in 4.5-13 cm/s, the brick hurts at >= 8.5 cm/s; bands 7-8 and 10.5-11.5 cm/s are
 never in training and the test uses 7.5 and 11 cm/s at the interpolation layouts. The speed context is
 one scalar and the inversion enumerates 3 objects x 25 speeds. With vision + proprioception the
-estimated speed is 7.44 / 11.20 cm/s for the 7.5 / 11 cm/s test episodes after 20 steps (MAE 0.41 cm/s),
-target and speed class right in 92% after 10 steps. The margin score failed near the threshold (brick
-stopped 50%); a posterior score P(pain) - P(safe), temperature chosen by CV, stops 100% of the painful
-test episodes with 0% false alarms (CV 90%).
-`experiments/inversion_optimizers.py`: grid, golden-section, random search, L-BFGS and Adam reach the
-same speed estimate (gradient methods 3-15x more costly); inverting the XY as well makes the position
-worse than perception alone (17-19 vs 7.5 mm). A ridge regression on proprioception estimates the speed
-as well as the CESN (but not the target).
+estimated speed is 7.37 / 11.12 cm/s for the 7.5 / 11 cm/s test episodes after 20 steps (MAE 0.34 cm/s),
+target and speed class right in 81% after 10 steps and 98% after 20. With 1500 units the margin score
+failed near the threshold (brick stopped 50%) and CV chose a posterior score P(pain) - P(safe); with 3000
+units the margin score reaches the same CV detection (90%) without false alarms and is chosen: 100% of the
+painful test episodes stopped, 1.9% false alarms (a brick at 7.5 cm/s, just below the threshold).
+`experiments/inversion_optimizers.py`: grid, golden-section, L-BFGS and Adam reach nearly the same speed
+estimate (0.32-0.35 cm/s; gradient methods 5-9x more time); inverting the XY as well makes the position
+worse than perception alone (12-15 vs 7.5 mm). A ridge regression on proprioception estimates the speed
+almost as well as the CESN (0.40 cm/s, but not the target).
 
 ## Closed loop and seeds
 `sim/closed_loop_mm.py`: the detector runs inside ManiSkill on all 108 test episodes (proprioception every
 step, camera every 5 steps, one reservoir state per hypothesis); on alarm the arm holds its configuration.
-Both tasks: 100% of painful contacts avoided (moved and anchor targets), 0% false stops, no non-target
-contact, every alarm on the same step as offline; median / minimum lead 48 / 16 steps (two speeds) and
-56 / 40 (continuous). `experiments/seed_summary.py`: five reservoir seeds, detector re-selected by CV,
-bootstrap over the 18 (layout, start) groups: two speeds 98.5 +- 2.4% stopped, 0.4 +- 0.8% false alarms;
-continuous speed 100 +- 0% and 0.7 +- 1.7% (`SEEDS.md` per task).
+Both tasks: 100% of painful contacts avoided (moved and anchor targets), no non-target contact; false
+stops 0% (two speeds) and 1.9% (continuous, the same brick as offline); median / minimum lead 51.5 / 48
+steps (two speeds) and 62 / 41 (continuous); every alarm but one on the same step as offline.
+`experiments/seed_summary.py`: five reservoir seeds, detector re-selected by CV, bootstrap over the 18
+(layout, start) groups: two speeds 99.3 +- 1.7% stopped, 1.1 +- 2.5% false alarms; continuous speed
+100 +- 0% and 0.7 +- 1.0% (`SEEDS.md` per task).
 
 ## Negative results kept on record
 - Linear state head on the AE (`--state-weight --state-linear`): did not remove the gripper offset on
@@ -141,9 +148,9 @@ continuous speed 100 +- 0% and 0.7 +- 1.7% (`SEEDS.md` per task).
   readout cannot map "moves towards wherever object X is").
 - Reservoir warm-up before t = 0: lowers early accuracy (75% -> 60% at 10 frames).
 - A nearest neighbour on the raw proprioceptive prefix (with differences) identifies target and speed
-  at 100% from frame 3, far earlier than the CESN (41%); trajectories are very regular (3 robot starts,
+  at 100% from frame 3, far earlier than the CESN (49%); trajectories are very regular (3 robot starts,
   straight reaches). The CESN's value over it is the generative / cross-modal / closed-loop part; over a
-  trained MLP it is generalisation to novel positions with little data, at a fraction of the cost.
+  trained MLP it is generalisation to novel positions with little data, at a fraction of the selection cost.
 - First version of the trajectory (two segments, each starting and ending at rest) stopped above the
   object and touched at ~0 speed, so "fast" did not hit harder; replaced (datasets `*_trajv1`, commit
   e0b96ac). With it, long-horizon cross-modal prediction was worse than the context-free mean.

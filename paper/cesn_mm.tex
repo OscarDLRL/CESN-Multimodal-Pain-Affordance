@@ -221,20 +221,20 @@ with teacher forcing on both modalities, as in CESN-Vision. One fit serves every
 
 \begin{table}[H]
 \centering
-\caption{CESN configuration (dense task). Leak and proprioceptive gain were chosen on validation; the
-detector settings by cross-validation over layouts.}
+\caption{CESN configuration (dense task). Reservoir size, leak and proprioceptive gain were chosen on
+validation (Sec.~\ref{sec:size}); the detector settings by cross-validation over layouts.}
 \label{tab:configuration}
 \begin{tabular}{lc}
 \toprule
 Parameter & Value\\\midrule
 Context / outputs & 135 / 142\\
-Reservoir size / density & 1500 / 5\,\%\\
+Reservoir size / density & 3000 / 5\,\%\\
 Spectral radius & 0.60\\
-Leak rate $\alpha$ & 0.3\\
-Feedback gains $\gamma_v$ / $\gamma_p$ & 1.0 / 1.0\\
+Leak rate $\alpha$ & 0.15\\
+Feedback gains $\gamma_v$ / $\gamma_p$ & 1.0 / 3.0\\
 Ridge regularization & 30\\
 Fusion weight of vision $w$ & 0.1\\
-Detector $\tau$ / consecutive $K$ (vision+proprio) & 0.3 / 5\\
+Detector $\tau$ / consecutive $K$ (vision+proprio) & 0.3 / 3\\
 Random seed & 42\\\bottomrule
 \end{tabular}
 \end{table}
@@ -261,7 +261,8 @@ cumulative sums.
 
 \subsection{Selection Protocol}
 Nothing is selected on the test set. Leak and proprioceptive gain are chosen on the validation layouts
-(early joint accuracy). The detector ($\tau$, $K$) and the fusion weight $w$ are chosen by
+(early joint accuracy), and so was the reservoir size among 1500, 3000 and 5000 units, repeating the whole
+selection for each size (Sec.~\ref{sec:size}). The detector ($\tau$, $K$) and the fusion weight $w$ are chosen by
 cross-validation over six groups of six layouts on training and validation, with the criterion: zero
 false alarms, then maximal detection in time, then maximal lead, then early accuracy. These settings are
 chosen without refitting the CESN. Design choices (whitening, joint-velocity proprioception, fusion
@@ -298,9 +299,9 @@ on the interpolation test. Static vision alone is at chance for the target (33\,
 \begin{tabular}{lcccccc}
 \toprule
 Observed & 3 & 5 & 10 & 20 & 45 & 90\\\midrule
-CESN, vision & 17 & 17 & 44 & 66 & 84 & 88\\
-CESN, proprioception & 43 & 59 & 70 & 84 & 96 & 99\\
-CESN, vision + proprio & 41 & 61 & 69 & 84 & 99 & 100\\
+CESN, vision & 17 & 17 & 55 & 81 & 85 & 83\\
+CESN, proprioception & 49 & 68 & 73 & 91 & 99 & 100\\
+CESN, vision + proprio & 49 & 68 & 74 & 92 & 99 & 100\\
 NN, vision & 58 & 79 & 84 & 95 & 97 & 98\\
 NN, proprioception & 100 & 99 & 97 & 98 & 99 & 98\\\bottomrule
 \end{tabular}
@@ -313,10 +314,10 @@ NN, proprioception & 100 & 99 & 97 & 98 & 99 & 98\\\bottomrule
 \label{fig:accuracy}
 \end{figure}
 
-Novel positions are handled as well as seen ones with both modalities: after 20 steps the CESN is right
-in 81\,\% of the episodes whose target was moved and in 86\,\% of the others, and after 45 steps in
-100\,\% and 99\,\% (Fig.~\ref{fig:interp}). Vision alone interpolates worse (75\,\% vs.\ 89\,\% after
-45 steps).
+Novel positions are handled almost as well as seen ones with both modalities: after 20 steps the CESN
+is right in 86\,\% of the episodes whose target was moved and in 94\,\% of the others, and after 45 steps
+in 97\,\% and 100\,\% (Fig.~\ref{fig:interp}). Vision alone reaches 89\,\% (moved) and 83\,\% (anchor)
+after 45 steps, but only 56\,\% and 54\,\% after 10.
 
 \begin{figure}[H]
 \centering
@@ -328,7 +329,7 @@ in 81\,\% of the episodes whose target was moved and in 86\,\% of the others, an
 \subsection{Online Pain Avoidance}
 Table~\ref{tab:stop} applies the frozen detector to the test episodes. With both modalities every
 painful episode is stopped before contact, including those whose target is at a novel position, without
-any false alarm; for fast painful reaches the alarm comes at step 10, about 48 steps before contact.
+any false alarm; for fast painful reaches the alarm comes at step 7, about 51 steps before contact.
 
 \begin{table}[H]
 \centering
@@ -338,9 +339,9 @@ any false alarm; for fast painful reaches the alarm comes at step 10, about 48 s
 \begin{tabular}{lcccc}
 \toprule
 Observed & Stopped & Moved / anchor & False & Alarm\\\midrule
-Vision & 59.3 & 38.9 / 69.4 & 0.0 & 40\\
-Proprioception & 98.1 & 94.4 / 100 & 0.0 & 7\\
-Vision + proprio & \textbf{100} & 100 / 100 & \textbf{0.0} & 10\\\bottomrule
+Vision & 70.4 & 61.1 / 75.0 & 7.4 & 25\\
+Proprioception & 100 & 100 / 100 & 0.0 & 9\\
+Vision + proprio & \textbf{100} & 100 / 100 & \textbf{0.0} & 7\\\bottomrule
 \end{tabular}
 \end{table}
 
@@ -358,9 +359,12 @@ keeps one reservoir state and one accumulated loss per hypothesis, so a decision
 update per hypothesis. On alarm the arm holds its current joint configuration until the end of the
 episode. CESN, perception, normalisation and detector are fitted exactly as for the offline evaluation.
 In both tasks every painful approach was stopped before any contact with the target, including at the
-moved positions and, in the continuous task, at the unseen speeds; no safe approach was stopped, and no
-non-target object was touched (Table~\ref{tab:closedloop}). Every alarm fell on the same step as in the
-offline evaluation, as the observations before the stop are those of the recorded episodes.
+moved positions and, in the continuous task, at the unseen speeds, and no non-target object was touched
+(Table~\ref{tab:closedloop}). No safe approach was stopped in the two-speed task; in the continuous task
+one was (a brick at 7.5\,cm/s, just below the 8.5\,cm/s threshold, on a moved position), the same false
+alarm as offline. All alarms but one fell on the same step as in the offline evaluation, as the
+observations before the stop are those of the recorded episodes; the exception came one step later
+(step 13 instead of 12), still 48 steps before contact.
 
 \begin{table}[H]
 \centering
@@ -372,26 +376,25 @@ Metric & Two speeds & Continuous speed\\\midrule
 Painful / safe episodes & 54 / 54 & 54 / 54\\
 Painful contacts avoided & 100\,\% & 100\,\%\\
 \quad moved / anchor target & 100 / 100\,\% & 100 / 100\,\%\\
-False stops & 0\,\% & 0\,\%\\
-Median / minimum lead (steps) & 48 / 16 & 56 / 40\\
-Alarms identical to offline & 100\,\% & 100\,\%\\
+False stops & 0\,\% & 1.9\,\% (1 of 54)\\
+Median / minimum lead (steps) & 51.5 / 48 & 62 / 41\\
+Alarms identical to offline & 100\,\% & 99.1\,\%\\
 Hypotheses per step & 6 & 75\\
-Mean detector step (ms) & 3.2 & 1.5\\\bottomrule
+Mean / max.\ detector step (ms) & 1.5 / 32 & 1.7 / 31\\\bottomrule
 \end{tabular}
 \end{table}
 
-The mean detector step includes the autoencoder on observation steps. A few steps took up to 116\,ms,
-above the 50\,ms control period; they occurred while other GPU jobs shared the device, and the first
-step of each episode includes kernel warm-up. With zero misses on 54 painful episodes, the rule of three
+The detector step includes the autoencoder on observation steps; the slowest step (32\,ms, the first of
+an episode, with kernel warm-up) stays below the 50\,ms control period. With zero misses on 54 painful episodes, the rule of three
 bounds the true miss rate below 5.6\,\% at 95\,\% confidence.
 
 \subsection{Variability across Seeds}
 Every number above comes from reservoir seed 42. We repeated the detector selection (layout
-cross-validation, leak and gain kept) and the test evaluation with four more seeds
+cross-validation, reservoir size, leak and gain kept) and the test evaluation with four more seeds
 (Table~\ref{tab:seeds}). Confidence intervals of the mean over seeds come from 5000 bootstrap
 resamples of the 18 (layout, robot start) groups of the test set, not of single episodes, since
 episodes of one group share the scene. Seed 42 lies at the upper end of the range for the two-speed
-task (100\,\% stopped against a mean of 98.5\,\%).
+task (100\,\% stopped against a mean of 99.3\,\%).
 
 \begin{table}[H]
 \centering
@@ -400,20 +403,63 @@ task (100\,\% stopped against a mean of 98.5\,\%).
 \begin{tabular}{lcc}
 \toprule
 & Two speeds & Continuous speed\\\midrule
-Stopped in time (\%) & $98.5\pm2.4$ (96.7--100) & $100\pm0$ (100--100)\\
-False alarms (\%) & $0.4\pm0.8$ (0--1.1) & $0.7\pm1.7$ (0--1.9)\\
-Alarm step, fast pain & $9.6\pm1.5$ & $12.5\pm1.4$\\
-Acc.\ after 10 steps (\%) & $68.7\pm0.8$ & $91.1\pm3.1$\\
-Acc.\ after 20 steps (\%) & $79.8\pm2.8$ & $99.3\pm1.0$\\
-Speed MAE after 20 steps (cm/s) & -- & $0.4\pm0.0$\\\bottomrule
+Stopped in time (\%) & $99.3\pm1.7$ (98.1--100) & $100\pm0$ (100--100)\\
+False alarms (\%) & $1.1\pm2.5$ (0--3.0) & $0.7\pm1.0$ (0--1.9)\\
+Alarm step, fast pain & $7.3\pm1.1$ & $11.8\pm0.4$\\
+Acc.\ after 10 steps (\%) & $76.1\pm3.8$ & $83.5\pm7.1$\\
+Acc.\ after 20 steps (\%) & $92.0\pm1.4$ & $98.5\pm1.1$\\
+Speed MAE after 20 steps (cm/s) & -- & $0.3\pm0.0$\\\bottomrule
 \end{tabular}
 \end{table}
 
-Vision alone varies much more across seeds (stopped $74.8\pm10.7$\,\% and $70.0\pm15.8$\,\%), and
-proprioception alone in the continuous task occasionally raises false alarms ($2.6\pm5.8$\,\%).
+Vision alone varies much more across seeds (stopped $68.5\pm8.7$\,\% and $96.7\pm3.8$\,\%, the latter
+with $5.9\pm4.4$\,\% false alarms); proprioception alone stops $98.9$\,\% in both tasks
+($\pm1.7$ and $\pm2.5$) with at most $1.5$\,\% false alarms on average.
+
+\subsection{Reservoir Size}
+\label{sec:size}
+The reservoir size was first inherited from CESN-Vision (1500 units). We repeated the whole selection
+(leak and gain on validation, detector by layout cross-validation) with 3000 and 5000 units in both tasks
+and adopted the size with the best validation criterion (Table~\ref{tab:size}). With 3000 units the
+dense task improved on both selection criteria; in the continuous task 5000 units were slightly better
+on validation (52.1 vs.\ 50.3) at three times the cost, so one size, 3000, serves both. The test results
+over five seeds agree on the two-speed task: proprioception alone stops 98.9\,\% instead of 93.3\,\%,
+accuracy after 20 steps rises from 80\,\% to 92\,\%, and the minimum closed-loop lead from 16 to 48
+steps. Not everything improves: vision alone stops fewer painful episodes on the two-speed task, the
+continuous task loses early accuracy with both modalities (83.5 vs.\ 91.1\,\% after 10 steps), false
+alarms rise slightly, and long-horizon prediction from vision degrades (Sec.~\ref{sec:cross}). With
+5000 units cross-validated detection on the two-speed task fell to 93\,\% and vision alone degraded late
+in the episode. A training costs 3.5 times the GPU energy of the 1500-unit reservoir with 3000 units and
+about 10 times with 5000.
+
+\begin{table}[H]
+\centering
+\caption{Reservoir size. Selection criteria (validation early accuracy, layout-CV detection at zero
+false alarms, vision + proprioception), test over five seeds (vision + proprioception unless noted),
+and cost of one training (GPU energy, CPU-seconds on CPU).}
+\label{tab:size}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lcccccc}
+\toprule
+& \multicolumn{3}{c}{Two speeds} & \multicolumn{3}{c}{Continuous speed}\\
+Units & 1500 & \textbf{3000} & 5000 & 1500 & \textbf{3000} & 5000\\\midrule
+Validation early acc. & 52.0 & \textbf{59.2} & 57.4 & 49.4 & 50.3 & \textbf{52.1}\\
+CV detection & 98.1 & \textbf{99.1} & 92.6 & 89.8 & 89.8 & \textbf{90.7}\\\midrule
+Stopped & 98.5 & 99.3 & 98.9 & 100 & 100 & 100\\
+False alarms & 0.4 & 1.1 & 0.7 & 0.7 & 0.7 & 1.9\\
+Acc.\ @10 & 68.7 & 76.1 & 73.5 & 91.1 & 83.5 & 97.2\\
+Acc.\ @20 & 79.8 & 92.0 & 92.0 & 99.3 & 98.5 & 100\\
+Stopped, proprio only & 93.3 & 98.9 & 96.3 & 93.7 & 98.9 & 100\\
+Stopped, vision only & 74.8 & 68.5 & 60.4 & 70.0 & 96.7 & 89.3\\\midrule
+Readout parameters & 214\,k & 427\,k & 711\,k & 214\,k & 427\,k & 711\,k\\
+GPU energy (J) & 182 & 639 & 1808 & 209 & 701 & 1971\\
+CPU-seconds & 13 & 101 & 332 & 15 & 112 & 360\\\bottomrule
+\end{tabular}
+\end{table}
 
 \subsection{Early Decision}
-Two changes made early decisions reliable. First, whitening the loss and choosing $\tau$, $K$ by
+The design studies of this subsection were run with the earlier reservoir of 1500 units, before the size
+was selected (Sec.~\ref{sec:size}). Two changes made early decisions reliable. First, whitening the loss and choosing $\tau$, $K$ by
 cross-validation removed the false alarms of the plain loss with the threshold inherited from
 CESN-Vision, which fired at the second step for whole groups of episodes. Second, adding joint
 differences to proprioception, with the fusion weight chosen by cross-validation, raised the
@@ -427,7 +473,7 @@ from 75\,\% to 60\,\%.
 
 \begin{table}[H]
 \centering
-\caption{Effect of joint-velocity proprioception (vision + proprioception).}
+\caption{Effect of joint-velocity proprioception (vision + proprioception, 1500 units).}
 \label{tab:velocity}
 \begin{tabular}{lcc}
 \toprule
@@ -462,11 +508,11 @@ accuracy after 20 and 45 steps (\%).}
 \begin{tabular}{llcc}
 \toprule
 Observed & Method & Stopped / false & Acc.\ @20 / @45\\\midrule
-Vision & CESN & 59.3 / 0.0 & 66 / 84\\
+Vision & CESN & 70.4 / 7.4 & 81 / 85\\
  & MLP & 0.0 / 25.9 & 56 / 57\\
-Proprioception & CESN & 98.1 / 0.0 & 84 / 96\\
+Proprioception & CESN & 100 / 0.0 & 91 / 99\\
  & MLP & 59.3 / 0.0 & 68 / 67\\
-Vision + proprio & CESN & \textbf{100} / \textbf{0.0} & 84 / 99\\
+Vision + proprio & CESN & \textbf{100} / \textbf{0.0} & 92 / 99\\
  & MLP & 37.0 / 20.4 & 56 / 64\\\bottomrule
 \end{tabular}
 \end{table}
@@ -482,7 +528,7 @@ A nearest neighbour on the raw proprioceptive prefix identifies target and speed
 (Table~\ref{tab:accuracy}), far earlier than the CESN: trajectories are very regular (three robot
 starts, straight reaches). As in CESN-Vision, the CESN's advantage is not classification speed against
 retrieval; against a trained network it is generalisation to novel positions from little data, at a
-fraction of the cost.
+fraction of the selection cost.
 
 \subsection{Training Cost}
 Both methods were trained on the same 216 episodes with their selected configuration
@@ -497,22 +543,26 @@ own process.
 \begin{tabular}{lcc}
 \toprule
 & CESN & MLP\\\midrule
-Trainable parameters & 214\,k & 2.25\,M\\
-Operations per training (GMAC) & 239 & 21\,867\\
-CPU-seconds per training & 17.9 & 336.4\\
-GPU energy per training (J) & 216 & 459\\
-GPU memory of training (MiB) & 97 & 184\\
+Trainable parameters & 427\,k & 2.25\,M\\
+Operations per training (GMAC) & 917 & 21\,867\\
+CPU-seconds per training & 107.9 & 327.9\\
+GPU energy per training (J) & 632 & 384\\
+GPU memory of training (MiB) & 254 & 184\\
 Trainings for the whole selection & 15 & 219\\
-GPU energy, whole selection (kJ) & 3.2 & 100.5\\\bottomrule
+GPU energy, whole selection (kJ) & 9.5 & 84.0\\\bottomrule
 \end{tabular}
 \end{table}
 
 The CESN trains one readout by a single ridge solve: no epochs, gradients or optimiser state. One fit
 serves the three observation modes, and the detector settings are chosen without refitting, whereas the
 MLP is retrained per mode and configuration. Its whole selection needed 219 trainings against 15. Per
-training, the MLP needs 92 times the operations, 19 times the CPU time and 2.1 times the GPU energy;
-over the whole selection, 31 times the GPU energy. The whole-selection energy multiplies the cost of the
-chosen configuration by the number of trainings.
+training, the MLP needs 24 times the operations and 3.0 times the CPU time, but with 3000 units the CESN
+uses more GPU energy (1.6 times) and GPU memory than one MLP training: its reservoir recurrence and Gram
+matrix grow with the square of the size, and the GPU runs them on a dense matrix. Over the whole
+selection the MLP needs 8.8 times the GPU energy. The whole-selection energy multiplies the cost of the
+chosen configuration by the number of trainings; counting the selection at all three reservoir sizes
+(Sec.~\ref{sec:size}), the CESN used about 39\,kJ, still half of the MLP. With 1500 units the CESN was
+cheaper per training as well (2.1 times less GPU energy).
 
 \begin{figure}[H]
 \centering
@@ -525,8 +575,9 @@ chosen configuration by the number of trainings.
 \label{sec:cross}
 After 30 observed steps of one modality, the CESN predicts the other under the inferred hypothesis
 (Table~\ref{tab:cross}). Within the observed window the prediction is accurate. Beyond it, the
-configuration with joint differences (faster leak) is worse than the context-free mean of the training
-sequences; without them it was better (vision $\rightarrow$ joints 0.55 vs.\ 0.78). Early decisions and
+configuration with joint differences is worse than the context-free mean of the training sequences;
+without them (1500 units) it was better (vision $\rightarrow$ joints 0.55 vs.\ 0.78). The larger reservoir
+made the future prediction from vision worse (1.86 against 1.13 with 1500 units). Early decisions and
 long-horizon prediction pull the leak in opposite directions; a reservoir with two time scales is the
 natural next step.
 
@@ -537,8 +588,8 @@ natural next step.
 \begin{tabular}{lcc}
 \toprule
 Observed $\rightarrow$ predicted & Observed window & Future\\\midrule
-Vision $\rightarrow$ proprioception & 0.33 / 0.94 & 1.13 / 0.72\\
-Proprioception $\rightarrow$ vision & 0.11 / 0.31 & 1.09 / 0.94\\\bottomrule
+Vision $\rightarrow$ proprioception & 0.31 / 0.94 & 1.86 / 0.72\\
+Proprioception $\rightarrow$ vision & 0.05 / 0.31 & 1.04 / 0.94\\\bottomrule
 \end{tabular}
 \end{table}
 
@@ -554,9 +605,9 @@ measured contact speed ($r=0.78$) and with the impact impulse ($r=0.66$); above 
 impact roughly doubles for every object (brick 0.336 vs.\ 0.180).
 
 The CESN interpolates the speed: with vision and proprioception, the estimated speed of the 7.5 and
-11\,cm/s test episodes is 7.44 and 11.20\,cm/s after 20 steps (mean absolute error 0.41\,cm/s), and
-target and speed class are both right in 92\,\% of the episodes after 10 steps and 98\,\% after 20,
-without a penalty for moved targets (Table~\ref{tab:speed}).
+11\,cm/s test episodes is 7.37 and 11.12\,cm/s after 20 steps (mean absolute error 0.34\,cm/s), and
+target and speed class are both right in 81\,\% of the episodes after 10 steps and 98\,\% after 20,
+without a penalty for moved targets after 20 steps (Table~\ref{tab:speed}).
 
 \begin{table}[H]
 \centering
@@ -565,28 +616,33 @@ without a penalty for moved targets (Table~\ref{tab:speed}).
 \begin{tabular}{lcccc}
 \toprule
 Observed steps & 5 & 10 & 20 & 45\\\midrule
-Target and speed class (\%) & 45 & 92 & 98 & 100\\
-Speed MAE (cm/s) & 1.40 & 0.47 & 0.41 & 0.48\\
-Estimate at 7.5\,cm/s & 6.61 & 7.50 & 7.44 & 7.27\\
-Estimate at 11\,cm/s & 9.33 & 10.84 & 11.20 & 11.05\\\bottomrule
+Target and speed class (\%) & 49 & 81 & 98 & 100\\
+Speed MAE (cm/s) & 1.36 & 0.51 & 0.34 & 0.26\\
+Estimate at 7.5\,cm/s & 6.00 & 7.06 & 7.37 & 7.57\\
+Estimate at 11\,cm/s & 10.30 & 10.88 & 11.12 & 11.08\\\bottomrule
 \end{tabular}
 \end{table}
 
-The margin score of the categorical task failed here: the best painful and the best safe hypothesis
-are often the brick just above and just below 8.5\,cm/s, whose predictions are nearly identical, so the
-score stays near zero even when the estimate is far above the threshold. Only 50\,\% of the painful
-brick episodes were stopped, on validation and on test, although the brick's pain was classified
-correctly in every test episode after 20 steps. The detector therefore uses a posterior score,
+With the earlier 1500-unit reservoir the margin score of the categorical task failed here: the best
+painful and the best safe hypothesis are often the brick just above and just below 8.5\,cm/s, whose
+predictions are nearly identical, so the score stays near zero even when the estimate is far above the
+threshold. Only 50\,\% of the painful brick episodes were stopped, on validation and on test, although
+the brick's pain was classified correctly in every test episode after 20 steps. We therefore added a
+posterior score as a candidate,
 \begin{equation}
 a(n)=\sum_{h\in\mathrm{pain}}P_h-\sum_{h\in\mathrm{safe}}P_h,\qquad
 P_h\propto\exp\!\left(-L_h(n)/T\right),
 \end{equation}
-which sums the evidence of all hypotheses; $T$ was chosen by the same cross-validation as $\tau$, $K$
-and $w$ ($T=1$, the largest value of the grid; $w=0.25$, $\tau=0.6$, $K=5$). With it, every painful test
-episode was stopped before contact (cleaver and brick, moved and anchor targets) with no false alarms,
-the alarm coming at step 15 for fast reaches. Cross-validation gave 90\,\% and the validation layouts
-88.9\,\%, so 100\,\% on 54 painful test episodes is optimistic. The MLP baseline stopped 29.6\,\% with
-24.1\,\% false alarms. Long-horizon cross-modal prediction is again worse than the context-free mean.
+which sums the evidence of all hypotheses, with $T$ chosen by the same cross-validation as $\tau$, $K$
+and $w$. With 1500 units the cross-validation chose it ($T=1$, 90\,\% detection against 80\,\% for the
+margin). With 3000 units the margin score itself reached 90\,\% in cross-validation without false
+alarms ($w=0.75$, $\tau=0.3$, $K=3$), while every posterior candidate raised at least one, so the margin
+score is used. Every painful test episode was stopped before contact (cleaver and brick, moved and
+anchor targets), the alarm coming at step 12 for fast reaches, with one false alarm (1.9\,\%: a brick at
+7.5\,cm/s, just below the threshold). Cross-validation gave 90\,\% and the validation layouts 88.9\,\%,
+so 100\,\% on 54 painful test episodes is optimistic. The MLP baseline stopped 29.6\,\% with 24.1\,\%
+false alarms. Long-horizon cross-modal prediction is again worse than the context-free mean, except
+from proprioception to vision (0.85 vs.\ 0.93).
 
 \subsection{Inverting the Context: Enumeration vs.\ Optimisers}
 \label{sec:optim}
@@ -595,9 +651,10 @@ the frozen detector (Table~\ref{tab:optim}, Fig.~\ref{fig:optim}): the deployed 
 coarse grid of 5, 25 random speeds, golden-section search (derivative-free, bounded, 14 iterations),
 and gradient descent through the CESN with L-BFGS (three restarts) and Adam (60 steps), the speed being
 bounded by $\tanh$. All are applied to each of the three objects. With one continuous parameter, all
-methods except the coarse grid reach the same answer; the gradient methods cost 3--15 times more CESN
-evaluations and time. Golden-section search is the most efficient, and the deployed grid, which also
-provides the posterior score, is almost as good.
+methods except the coarse grid and the random speeds reach nearly the same answer (0.32--0.35\,cm/s);
+the gradient methods cost 2--5 times more CESN evaluations and 5--9 times more time. Golden-section
+search is the most efficient, and the deployed grid, which also provides the margin and posterior scores,
+is almost as good.
 
 \begin{table}[H]
 \centering
@@ -607,26 +664,26 @@ evaluations and time per episode.}
 \begin{tabular}{lcccc}
 \toprule
 Method & Target (\%) & MAE (cm/s) & Evals & ms\\\midrule
-Grid, 25 speeds (deployed) & 98.1 & 0.42 & 75 & 0.7\\
-Grid, 5 speeds & 98.1 & 0.67 & 15 & 0.2\\
-Random, 25 speeds & 98.1 & 0.46 & 75 & 0.7\\
-Golden-section & 98.1 & \textbf{0.40} & 48 & 0.6\\
-L-BFGS, 3 restarts & 98.1 & \textbf{0.40} & 225 & 4.4\\
-Adam & 98.1 & 0.42 & 183 & 3.9\\
-Ridge on proprioception (no inversion) & -- & \textbf{0.40} & -- & --\\\bottomrule
+Grid, 25 speeds (deployed) & 98.1 & 0.34 & 75 & 1.5\\
+Grid, 5 speeds & 99.1 & 0.58 & 15 & 0.4\\
+Random, 25 speeds & 98.1 & 0.40 & 75 & 1.5\\
+Golden-section & 98.1 & 0.33 & 48 & 1.1\\
+L-BFGS, 3 restarts & 98.1 & \textbf{0.32} & 234 & 9.7\\
+Adam & 98.1 & 0.35 & 183 & 7.5\\
+Ridge on proprioception (no inversion) & -- & 0.40 & -- & --\\\bottomrule
 \end{tabular}
 \end{table}
 
 Inverting the target position as well (speed plus an XY correction within $\pm2.5$\,cm, three
 parameters per object; grid $9\times5\times5$, 225 random samples, L-BFGS, Adam) left target and speed
-unchanged but moved the position away from the truth: 17--19\,mm after 45 steps against 7.5\,mm for
+unchanged but moved the position away from the truth: 12--15\,mm after 45 steps against 7.5\,mm for
 perception alone, with every method. The loss barely constrains centimetre-scale XY offsets, so the
 position is taken from perception and not inverted.
 
 Simpler methods without inversion are competitive on parts of the problem. A ridge regression of the
-speed on the proprioceptive prefix estimates it as well as the CESN after 20 steps (0.40\,cm/s) and
-better after 5 (0.57 vs.\ 1.48\,cm/s), but it does not identify the target. A nearest neighbour
-identifies the target more often early (70\,\% vs.\ 61\,\% after 5 steps) and less often later
+speed on the proprioceptive prefix estimates it almost as well as the CESN after 20 steps (0.40 vs.\
+0.34\,cm/s) and better after 5 (0.57 vs.\ 1.36\,cm/s), but it does not identify the target. A nearest
+neighbour identifies the target more often early (70\,\% vs.\ 50\,\% after 5 steps) and less often later
 (92.6\,\% vs.\ 100\,\% after 45), with a worse speed estimate (about 1\,cm/s). Estimating the speed
 alone does not justify the CESN; inferring target, speed and pain jointly at novel positions, while
 generating the expected observations, does, and enumeration is the right way to invert it.
@@ -655,14 +712,15 @@ neighbour on raw proprioception remains faster at identifying target and speed i
 CESN-MM extends visual context inversion to scenes where the outcome depends on which of several
 visible objects is touched and at what speed. Inverting the CESN context over (target, speed)
 hypotheses with vision and proprioception stopped every painful approach in the interpolation test,
-including at object positions never seen in training, with no false alarms and about 48 steps before
+including at object positions never seen in training, with no false alarms and about 51 steps before
 contact on fast reaches. A fully connected network on the same inputs did not generalise to the novel
-positions and cost 31 times more GPU energy to select and train. With a continuous approach speed the
-CESN estimated unseen speeds within about 0.4\,cm/s; a posterior pain score was needed to turn this
-into reliable stops near the threshold. Enumerating the hypotheses was as accurate as gradient
+positions and cost 8.8 times more GPU energy to select and train. With a continuous approach speed the
+CESN estimated unseen speeds within about 0.3\,cm/s and stopped every painful approach near the
+threshold. Enumerating the hypotheses was as accurate as gradient
 optimisers at a fraction of their cost. In closed loop, the robot avoided every painful contact in both
-tasks without a false stop, and the results hold across reservoir seeds (two speeds: 98.5\,\% stopped,
-0.4\,\% false alarms; continuous speed: 100\,\% and 0.7\,\%). Open problems are the slow early
+tasks, with one false stop in 108 safe approaches (a brick just below the speed threshold), and the
+results hold across reservoir seeds (two speeds: 99.3\,\% stopped, 1.1\,\% false alarms; continuous
+speed: 100\,\% and 0.7\,\%). Open problems are the slow early
 identification compared with a nearest neighbour on proprioception, vision-only inference, and
 long-horizon cross-modal prediction, for which a reservoir with two time scales is the next step.
 

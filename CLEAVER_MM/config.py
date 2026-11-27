@@ -64,6 +64,16 @@ else:
     MM_OUT = OUT / "final" / "multimodal"
 if PROPRIO_VEL:
     MM_OUT = MM_OUT.with_name(MM_OUT.name + "_vel")
+# Reservoir size (CLEAVER_MM_NEURONS). The main studies (dense / speed with joint velocities) use 3000:
+# among 1500 / 3000 / 5000 it gave the best early accuracy on validation and the best layout-CV detection
+# on dense; 5000 won on speed by a small margin at 3x the cost, so one size serves both
+# (multimodal_<task>_vel_n1500 / _n5000 keep the sweep). The older tasks keep the 1500 inherited from the
+# single-modality study, with which their outputs were computed. Any other size writes to <MM_OUT>_n<N>
+# and repeats the whole selection.
+DEFAULT_RESERVOIR_SIZE = 3000 if TASK in ("dense", "speed") and PROPRIO_VEL else 1500
+RESERVOIR_SIZE = int(os.environ.get("CLEAVER_MM_NEURONS", str(DEFAULT_RESERVOIR_SIZE)))
+if RESERVOIR_SIZE != DEFAULT_RESERVOIR_SIZE:
+    MM_OUT = MM_OUT.with_name(MM_OUT.name + f"_n{RESERVOIR_SIZE}")
 MM_RESULTS = MM_OUT / "results"
 # Reservoir seed (CLEAVER_MM_SEED). 42 is the reported configuration; other seeds re-select only the
 # detector by layout CV (leak/gain stay as selected with seed 42) and write to results/seeds/seed<N>/.
@@ -106,7 +116,6 @@ DETAIL_SIZE = 64  # 0 disables the global linear detail branch
 # frame exists, own prediction otherwise).
 # Selected by leave-one-location-out CV on train+validation (forward_sweep_cv_dyn):
 # best grasp-XY identifiability during/after the interaction, 94% label at 10 frames.
-RESERVOIR_SIZE = 1500
 SPECTRAL_RADIUS = 0.6
 LEAK_RATE = 0.015
 FEEDBACK_GAIN = 1.0
