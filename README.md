@@ -157,7 +157,10 @@ false alarms on perfect input; noise on the angles with recomputed differences s
 `experiments/real_sensors.py`: smoother velocity estimates (K-step differences, exponential filters) lost
 on validation to the one-step difference. Training over a range of encoder noise (4 copies, U(0, 1) mrad
 on the angles, U(0, 10%) on vision) with the detector cross-validated on mixed noise: 98% stopped / 0%
-false alarms at 1 mrad (deployed CESN: 0%), at the cost of 5.6-7.4% false alarms on clean input.
+false alarms at 1 mrad (deployed CESN: 0%), at the cost of 5.6-7.4% false alarms on clean input. `experiments/adaptive_detector.py`: strict CV (every held-out
+episode at 0 / 0.1 / 0.3 / 1 mrad, no false alarm at any) and a threshold switched by a causal noise
+estimate from the second differences of the angles: 1.9% false alarms on clean input, still 98% stopped
+at 1 mrad.
 
 ## Negative results kept on record
 - Linear state head on the AE (`--state-weight --state-linear`): did not remove the gripper offset on

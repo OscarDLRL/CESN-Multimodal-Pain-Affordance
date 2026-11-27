@@ -782,17 +782,19 @@ layout cross-validation on held-out episodes with mixed noise levels (Table~\ref
 \centering
 \caption{Joint encoder noise on the angles (test, vision + proprioception): stopped in time / false
 alarms (\%). Deployed CESN; same CESN with the detector cross-validated on mixed noise; CESN trained
-over a range of noise levels with the mixed-noise detector.}
+over a range of noise levels, with the mixed-noise detector and with the strict-CV adaptive one.}
 \label{tab:realsensors}
-\begin{tabular}{lccc}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lcccc}
 \toprule
-$\sigma_q$ (mrad) & Deployed & Mixed-noise CV & Noise-range training\\\midrule
-0 & 100 / 0.0 & 100 / 3.7 & 100 / 5.6\\
-0.1 & 98.1 / 0.0 & 100 / 0.0 & 100 / 7.4\\
-0.3 & 22.2 / 0.0 & 98.1 / 0.0 & 100 / 5.6\\
-1 (design) & 0.0 / 0.0 & 25.9 / 0.0 & \textbf{98.1 / 0.0}\\
-1, and 10\,\% visual & 0.0 / 0.0 & 25.9 / 0.0 & \textbf{98.1 / 0.0}\\
-3 & 0.0 / 0.0 & 0.0 / 0.0 & 0.0 / 0.0\\\bottomrule
+& & & \multicolumn{2}{c}{Noise-range training}\\
+$\sigma_q$ (mrad) & Deployed & Mixed CV & Mixed CV & Adaptive\\\midrule
+0 & 100 / 0.0 & 100 / 3.7 & 100 / 5.6 & 100 / 1.9\\
+0.1 & 98.1 / 0.0 & 100 / 0.0 & 100 / 7.4 & 100 / 1.9\\
+0.3 & 22.2 / 0.0 & 98.1 / 0.0 & 100 / 5.6 & 100 / 5.6\\
+1 (design) & 0.0 / 0.0 & 25.9 / 0.0 & 98.1 / 0.0 & 98.1 / 0.0\\
+1, and 10\,\% visual & 0.0 / 0.0 & 25.9 / 0.0 & 98.1 / 0.0 & 98.1 / 0.0\\
+3 & 0.0 / 0.0 & 0.0 / 0.0 & 0.0 / 0.0 & 0.0 / 0.0\\\bottomrule
 \end{tabular}
 \end{table}
 
@@ -801,7 +803,19 @@ over the noise range as well kept 98\,\% of the painful episodes stopped without
 design level of 1\,mrad ($0.06^\circ$), also with visual noise, and the fusion now compensates the noisy
 joints (proprioception alone 44\,\%, both modalities 98\,\%), whereas the deployed CESN fell below vision
 alone. The price is paid at low noise: 5.6--7.4\,\% false alarms and a lower accuracy after 20 steps on
-clean input (73 vs.\ 92\,\%). Beyond the design range (3\,mrad) every variant fails. Joint encoders of
+clean input (73 vs.\ 92\,\%). Beyond the design range (3\,mrad) every variant fails.
+
+The false alarms at low noise escaped the cross-validation because each held-out episode was seen at a
+single random noise level. With a stricter cross-validation, every held-out episode at every level
+(0, 0.1, 0.3 and 1\,mrad) and no false alarm allowed at any of them, and a threshold that adapts to a
+causal estimate of the joint noise, $\hat s(n)=\sqrt{\overline{(\theta_t-2\theta_{t-1}+\theta_{t-2})^2}/6}$
+over the angles read so far (a smooth motion leaves almost nothing in the second difference), the
+detector switches from $\tau=0.3$ to $0.2$ above $\hat s=0.2$\,mrad. It reduced the false alarms on clean
+input to one of 54 safe episodes (1.9\,\%) while keeping 98\,\% stopped at 1\,mrad
+(Table~\ref{tab:realsensors}); at 0.3\,mrad, where the switch begins, three remain. With proprioception
+alone the adaptive threshold doubles detection at 1\,mrad (89 vs.\ 44\,\%) but stops fewer episodes on
+clean input (76 vs.\ 93\,\%). Vision only keeps a fixed threshold, since estimating the joint noise there
+would read the unobserved modality. Joint encoders of
 industrial arms are typically more precise than the design level, so a CESN trained this way would
 operate inside its range; a measured noise model of the target robot would set that range. The generative structure also offers a fallback the current detector does not use: a
 modality whose whitened prediction error becomes implausible can be replaced by the CESN's own
