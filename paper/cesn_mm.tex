@@ -766,9 +766,44 @@ is paid on perfect input: its detector, chosen at the training noise, raises 5.6
 the angles with recomputed differences remained fatal for both CESNs, already at $\varepsilon=3\,\%$
 of the angle scale, and training at $\varepsilon=10\,\%$ in that variant ruined the model
 (cross-validated detection 13\,\%), as did an earlier attempt with absolute joint noise of 3 and
-10\,mrad. Robustness to noise on the joint differences can be trained; noise on the angles must be kept
-out of the differences by the velocity estimate itself, for instance by differencing over several steps
-or filtering. The generative structure also offers a fallback the current detector does not use: a
+10\,mrad. Robustness to noise on the joint differences can be trained with normalised feedback noise.
+
+\paragraph{Towards real joint encoders}
+For noise on the angles themselves, we first tried a smoother velocity estimate. Differences over 3, 5
+or 10 steps and exponential filters ($a=0.5$, 0.8, 0.9) were compared on validation by early accuracy,
+averaged over clean input and a design noise of 1\,mrad fixed beforehand; the one-step difference won,
+because the delay of the filters cost more early accuracy on clean input than they recovered under noise
+(under noise all estimates reached 44--47\,\%). We then trained over a range of noise levels instead of
+a single one: four noisy copies per episode, each with its own encoder noise drawn from $U(0,1)$\,mrad on
+the angles (differences recomputed) and visual noise drawn from $U(0,10\,\%)$, and the detector chosen by
+layout cross-validation on held-out episodes with mixed noise levels (Table~\ref{tab:realsensors}).
+
+\begin{table}[H]
+\centering
+\caption{Joint encoder noise on the angles (test, vision + proprioception): stopped in time / false
+alarms (\%). Deployed CESN; same CESN with the detector cross-validated on mixed noise; CESN trained
+over a range of noise levels with the mixed-noise detector.}
+\label{tab:realsensors}
+\begin{tabular}{lccc}
+\toprule
+$\sigma_q$ (mrad) & Deployed & Mixed-noise CV & Noise-range training\\\midrule
+0 & 100 / 0.0 & 100 / 3.7 & 100 / 5.6\\
+0.1 & 98.1 / 0.0 & 100 / 0.0 & 100 / 7.4\\
+0.3 & 22.2 / 0.0 & 98.1 / 0.0 & 100 / 5.6\\
+1 (design) & 0.0 / 0.0 & 25.9 / 0.0 & \textbf{98.1 / 0.0}\\
+1, and 10\,\% visual & 0.0 / 0.0 & 25.9 / 0.0 & \textbf{98.1 / 0.0}\\
+3 & 0.0 / 0.0 & 0.0 / 0.0 & 0.0 / 0.0\\\bottomrule
+\end{tabular}
+\end{table}
+
+Calibrating the detector on mixed noise alone moved the breaking point from 0.3 to 1\,mrad; training
+over the noise range as well kept 98\,\% of the painful episodes stopped without false alarms at the
+design level of 1\,mrad ($0.06^\circ$), also with visual noise, and the fusion now compensates the noisy
+joints (proprioception alone 44\,\%, both modalities 98\,\%), whereas the deployed CESN fell below vision
+alone. The price is paid at low noise: 5.6--7.4\,\% false alarms and a lower accuracy after 20 steps on
+clean input (73 vs.\ 92\,\%). Beyond the design range (3\,mrad) every variant fails. Joint encoders of
+industrial arms are typically more precise than the design level, so a CESN trained this way would
+operate inside its range; a measured noise model of the target robot would set that range. The generative structure also offers a fallback the current detector does not use: a
 modality whose whitened prediction error becomes implausible can be replaced by the CESN's own
 prediction, as in the single-modality modes.
 
@@ -883,8 +918,8 @@ set has 54 painful episodes in 18 scene groups, so the confidence intervals are 
 is reported for the CESN but not for the MLP. The closed loop replays recorded plans with a stop, so the
 observations before the alarm equal the recorded ones; perturbations and replanning are untested. With
 joint differences as proprioception, the detector fails under joint noise of $3\cdot10^{-4}$\,rad;
-training on noisy copies makes it robust to noise on the differences but not to noise on the angles
-that the differencing amplifies, and costs a few false alarms on perfect input (Sec.~\ref{sec:noise}). The shared state is driven almost only by
+training over a range of noise levels extends the working range to 1\,mrad, at the cost of 5--7\,\%
+false alarms and lower accuracy on clean input, and fails beyond it (Sec.~\ref{sec:noise}). The shared state is driven almost only by
 proprioception (Sec.~\ref{sec:shared}). The detector interrupts rather than replans the motion. Vision alone does not interpolate well,
 and the perception error for the cleaver (15.5\,mm) is the largest of the three objects. A nearest
 neighbour on raw proprioception remains faster at identifying target and speed in this dataset.
@@ -905,8 +940,10 @@ results hold across reservoir seeds (two speeds: 99.3\,\% stopped, 1.1\,\% false
 speed: 100\,\% and 0.7\,\%). Proprioception reaches the visual prediction through the shared reservoir
 state, but vision barely shapes that state. Camera noise is tolerated; training on noisy copies at 10\,\% of the
 normalised scale moved the breaking point of the detector from about 10\,\% to beyond 30\,\% noise, at
-the cost of a few false alarms on perfect input; joint noise of the size of real encoder noise still
-breaks it through the joint differences, which call for a filtered velocity estimate. Open problems are a noise-robust velocity estimate, symmetric sharing between modalities
+the cost of a few false alarms on perfect input; on the joint angles, whose differences amplify the noise,
+training over a range of levels up to 1\,mrad kept 98\,\% of the painful episodes stopped without false
+alarms at that level, where the deployed CESN stops none, at the price of a few false alarms on clean
+input. Open problems are the false alarms of the noise-trained detector on clean input, symmetric sharing between modalities
 (e.g.\ training with one modality withheld, as in DMBN), the slow early identification compared with a
 nearest neighbour on proprioception, vision-only inference, and long-horizon cross-modal prediction,
 for which a reservoir with two time scales is the next step.
