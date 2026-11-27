@@ -85,7 +85,7 @@ in every episode, and whether a touch hurts depends on the object and on the app
 image therefore no longer identifies the outcome; the target must be inferred from the motion. The CESN
 receives two modalities, vision (autoencoder latents) and proprioception (joint angles), and inverts its
 context over all (target object, speed) hypotheses. We evaluate generalisation to object positions never
-seen in training, compare against a fully connected network and a Conditional Neural Process, both trained by
+seen in training, compare against a fully connected network and a Conditional Neural Movement Primitive, both trained by
 backpropagation on the same inputs, and measure the computational cost of training. An extension to a continuous approach speed is
 reported in Sec.~\ref{sec:speed}, and the inversion is compared with gradient optimisers and simpler
 methods in Sec.~\ref{sec:optim}.
@@ -617,63 +617,62 @@ cheaper per training as well (2.1 times less GPU energy).
 \label{fig:cost}
 \end{figure}
 
-\subsection{Comparison with a Conditional Neural Process}
+\subsection{Comparison with a Conditional Neural Movement Primitive}
 \label{sec:cnp}
 The MLP is a generic discriminative baseline. The closer competitor trained by backpropagation is a
 generative model that, like the CESN, predicts both modalities under a hypothesis and handles missing
-modalities: a Conditional Neural Process~\cite{garnelo2018cnp}, in the trajectory form (CNMP) on which
-DMBN is built~\cite{seker2019cnmp,seker2022dmbn}. We adapted it to the task with the same inputs and the
-same protocol. One encoder per modality maps each observed point $(t/T, y_t)$ to a representation; the
-representations are averaged over the observed points of each modality and then over the available
-modalities, as in DMBN. The average at step $t$ uses only observations before $t$, so one pass gives
-the one-step-ahead prediction of every step, as for the CESN. A decoder maps time, the hypothesis
-context (object, speed, $z_s$, object position) and the representation to the mean and variance of both
-modalities. It is trained by Gaussian likelihood under the true hypothesis, with a random observation
-mode per episode (both, vision or proprioception) and, for half of the episodes, a random cut-off after
-which nothing is observed. The inversion enumerates the same hypotheses and scores each by the
-cumulative likelihood of the observed modality, the CNP's own variance replacing the whitening; width
-($128$, $256$) and training iterations ($2000$, $6000$) were chosen on validation by the CESN's
-criterion ($256$, $2000$), the detector by the same layout cross-validation.
+modalities: a Conditional Neural Process~\cite{garnelo2018cnp} in its trajectory form, the Conditional
+Neural Movement Primitive (CNMP)~\cite{seker2019cnmp}, with the modality blending of
+DMBN~\cite{seker2022dmbn}. We followed the protocol of DMBN's own comparison, where both models share
+architecture and data: the CNMP gets the same inputs, splits, inversion and selection protocol as the
+CESN. One encoder per modality maps each observed point $(t/T, y_t)$ to a representation, averaged over
+the observed points of each modality; the two modalities are blended with weights $p$ and $1-p$,
+$p\sim U(0,1)$ during training as in DMBN and $p=0.5$ at test. The average at step $t$ uses only
+observations before $t$, so one pass gives the one-step-ahead prediction of every step, as for the CESN.
+The decoder, with the layer sizes of earlier CNMP work, maps time, the hypothesis context (object, speed,
+$z_s$, object position) and the representation to the mean and variance of both modalities. Training
+maximises the Gaussian likelihood under the true hypothesis, with a random observation mode per episode
+and, for half of the episodes, a random cut-off after which nothing is observed. The inversion scores
+each hypothesis by the cumulative likelihood of the observed modality, the CNMP's own variance replacing
+the whitening. Width (128, 256) and training iterations (1000, 2000, 4000) were chosen on validation by
+the CESN's criterion (256, 2000), six configurations against the CESN's eight; as for the CESN, five
+seeds were run, each with its detector re-selected by layout cross-validation.
 
 \begin{table}[H]
 \centering
-\caption{CESN vs.\ CNP on the interpolation test, vision + proprioception: target and speed accuracy
-(\%) after 5 / 10 / 20 / 45 steps, online stop, joint noise, shared representation (NRMSE of the
-unobserved modality, first 30 steps, against no observation) and training cost.}
+\caption{CESN vs.\ CNMP on the interpolation test, vision + proprioception. Stopping: mean $\pm$ s.d.\
+over five seeds; other rows: seed 42. Shared representation: NRMSE of the unobserved modality over the
+first 30 steps (without any observation in parentheses).}
 \label{tab:cnp}
 \begin{tabular}{lcc}
 \toprule
-& CESN & CNP\\\midrule
-Accuracy @5 / 10 / 20 / 45 & 68 / 74 / 92 / 99 & 43 / 71 / 96 / 100\\
-Stopped / false alarms (\%) & \textbf{100} / 0.0 & 70.4 / 0.0\\
-Median alarm step, fast pain & \textbf{7} & 47\\
-Stopped, proprioception only & 100 & 74.1\\
-Stopped, vision only & 70.4 & 20.4\\
-Joint noise 0.3\,mrad: stopped / false & 22.2 / 0.0 & 59.3 / 0.0\\
-Joint noise 1\,mrad: stopped / false & 0.0 / 0.0 & 44.4 / 24.1\\
-Vision $\rightarrow$ joints (vs.\ none) & 0.26 (0.26) & 0.45 (0.94)\\
-Joints $\rightarrow$ vision (vs.\ none) & 0.05 (0.09) & 0.07 (0.40)\\
-Joints, both observed & \textbf{0.08} & 0.43\\
-Trainable parameters & 427\,k & 508\,k\\
-One training: time / GPU energy & \textbf{3.2\,s / 0.6\,kJ} & 30\,s / 10.4\,kJ\\
-Trainings for the selection & 15 & 11\\\bottomrule
+& CESN & CNMP\\\midrule
+Stopped, five seeds (\%) & $\mathbf{99.3\pm1.7}$ & $44.8\pm18.7$\\
+False alarms, five seeds (\%) & $1.1\pm2.5$ & $1.9\pm2.3$\\
+Stopped, proprioception only (\%) & $\mathbf{98.9\pm1.7}$ & $39.3\pm20.8$\\
+Stopped, vision only (\%) & $\mathbf{68.5\pm8.7}$ & $2.6\pm4.3$\\
+Accuracy @5 / 10 / 20 / 45 (\%) & \textbf{68 / 74 / 92} / 99 & 27 / 56 / 81 / 99\\
+Median alarm step, fast pain & \textbf{7} & 50.5\\
+Vision $\rightarrow$ joints & 0.26 (0.26) & 0.50 (0.96)\\
+Joints $\rightarrow$ vision & 0.05 (0.09) & 0.07 (0.40)\\
+Joints, both observed & \textbf{0.08} & 0.46\\
+Trainable parameters & 427\,k & 442\,k\\
+One training: time / GPU energy & \textbf{3.2\,s / 0.6\,kJ} & 28\,s / 9.4\,kJ\\\bottomrule
 \end{tabular}
 \end{table}
 
-The CNP identifies target and speed as well as the CESN once the motion is under way (96\,\% vs.\ 92\,\%
-after 20 steps) but much later at the start (43 vs.\ 68\,\% after 5 steps), and its detector, selected
-for zero false alarms, stops only 70\,\% of the painful episodes, at step 47 instead of 7. Its one-step
-prediction of the joints is five times worse (0.43 vs.\ 0.08): averaging the encoded points discards
-their order, which a recurrent state keeps, and early detection lives on exactly those first, small
-joint movements. Two results favour the CNP. Its representation is shared in both directions: vision
-alone halves the error of the joint prediction (0.45 vs.\ 0.94 without observations), which the
-CESN's state does not achieve (Sec.~\ref{sec:shared}); the random modality dropout of its training is
-what produces this, though the CESN's joint prediction without any observation (0.26) is still better
-than the CNP's with vision. And it degrades more gradually under joint noise (59\,\% stopped at
-0.3\,mrad against 22\,\% for the clean-trained CESN), although at 1\,mrad it raises 24\,\% false alarms.
-One training costs ten times the time and 16 times the GPU energy of the CESN's single ridge solve. The
-CNP was given a small search (four configurations), one of whose limits was chosen, and a single seed;
-a larger search could narrow the gap in early detection.
+The CNMP identifies target and speed once the motion is under way (99\,\% after 45 steps, as the CESN)
+but much later at the start (27 vs.\ 68\,\% after 5 steps), and its detector, selected for zero false
+alarms, stops less than half of the painful episodes, with a large spread across seeds (from 26 to
+69\,\%), at step 50 instead of 7. Its one-step prediction of the joints is six times worse (0.46 vs.\
+0.08): averaging the encoded points discards their order, which a recurrent state keeps, and early
+detection lives on the first, small joint movements. An earlier variant with a deeper decoder and no
+blending did better on its single seed (70\,\% stopped, 96\,\% accuracy after 20 steps), so the canonical
+CNMP is not the strongest network one could build; it is the one the comparison follows. The CNMP's
+strength is the one DMBN was built for: its representation is shared in both directions, vision alone
+halving the error of the joint prediction (0.50 vs.\ 0.96), which the CESN's state does not achieve
+(Sec.~\ref{sec:shared}); the CESN's joint prediction without any observation (0.26) is still better.
+One training costs nine times the time and 16 times the GPU energy of the CESN's ridge solve.
 
 \subsection{One State for Both Modalities}
 \label{sec:shared}
@@ -1006,10 +1005,10 @@ contact on fast reaches. A fully connected network on the same inputs did not ge
 positions and cost 8.8 times more GPU energy to select and train. With a continuous approach speed the
 CESN estimated unseen speeds within about 0.3\,cm/s and stopped every painful approach near the
 threshold. Enumerating the hypotheses was as accurate as gradient
-optimisers at a fraction of their cost. A Conditional Neural Process trained by backpropagation, the
-generative model behind DMBN, matched the CESN's accuracy once the motion was under way but stopped
-only 70\,\% of the painful episodes, much later, at ten times the training time; its modality sharing
-was symmetric, the CESN's is not. In closed loop, the robot avoided every painful contact in both
+optimisers at a fraction of their cost. A Conditional Neural Movement Primitive trained by backpropagation,
+the generative model behind DMBN, compared under the same protocol and five seeds, matched the CESN's
+accuracy once the motion was under way but stopped only 45\,\% of the painful episodes, much later, at
+nine times the training time; its modality sharing was symmetric, the CESN's is not. In closed loop, the robot avoided every painful contact in both
 tasks, with one false stop in 108 safe approaches (a brick just below the speed threshold), and the
 results hold across reservoir seeds (two speeds: 99.3\,\% stopped, 1.1\,\% false alarms; continuous
 speed: 100\,\% and 0.7\,\%). Proprioception reaches the visual prediction through the shared reservoir

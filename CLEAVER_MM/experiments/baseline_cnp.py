@@ -43,7 +43,8 @@ from CLEAVER_MM.perception_three import ScenePerception
 
 OUT = cfg.MM_RESULTS / "baseline_cnp"
 NV, NP = mm.NV, mm.NP
-GRID = dict(width=[128, 256], iters=[2000, 6000])
+GRID = dict(width=[128, 256], iters=[1000, 2000, 4000])  # 128: canonical CNMP width
+SEEDS = [42, 1, 2, 3, 4]
 LR, WD, R_DIM = 1e-3, 1e-4, 128
 MODE_FLAGS = {"vision+proprio": (1, 1), "vision": (1, 0), "proprio": (0, 1)}
 
@@ -60,7 +61,7 @@ class CNP(nn.Module):
     def __init__(self, width, n_ctx):
         super().__init__()
         self.ev, self.ep = mlp(1 + NV, width, R_DIM), mlp(1 + NP, width, R_DIM)
-        self.dec = mlp(1 + n_ctx + R_DIM + 2, width, 2 * (NV + NP), 4)
+        self.dec = mlp(1 + n_ctx + R_DIM + 2, width, 2 * (NV + NP), 3)  # CNMP: [w, w, out]
         self.C = len(cfg.ITEMS) + (1 if cfg.CONTINUOUS_SPEED else len(cfg.SPEEDS))
 
     def context(self, item, speed, static_n, xyn):
@@ -68,7 +69,7 @@ class CNP(nn.Module):
         sp = speed.float()[:, None] if cfg.CONTINUOUS_SPEED else oh(speed.long(), len(cfg.SPEEDS)).float()
         return torch.cat([oh(item.long(), len(cfg.ITEMS)).float(), sp, static_n, xyn], -1)
 
-    def forward(self, c, z, q, mv, mp):
+    def forward(self, c, z, q, mv, mp, p_v=None):
         """c [B, n_ctx]; z [B, T, NV]; q [B, T, NP]; mv, mp [B, T] observation masks ->
         mean, logvar [B, T, NV+NP] of step t given the observations before t."""
         B, T = mv.shape
@@ -81,7 +82,10 @@ class CNP(nn.Module):
             rs.append(S / N.clamp(min=1)[..., None])
             avail.append((N > 0).float())
         av = torch.stack(avail, -1)
-        r = (rs[0] * av[..., :1] + rs[1] * av[..., 1:]) / av.sum(-1, keepdim=True).clamp(min=1)
+        # DMBN blending: weights p (vision) and 1 - p (proprio), p ~ U(0, 1) per episode in training, 0.5 at test
+        pv = torch.full((B, 1, 1), 0.5, device=c.device) if p_v is None else p_v[:, None, None]
+        wv, wp = av[..., :1] * pv, av[..., 1:] * (1 - pv)
+        r = (rs[0] * wv + rs[1] * wp) / (wv + wp).clamp(min=1e-6)
         out = self.dec(torch.cat([tt, c[:, None].expand(B, T, -1), r, av], -1))
         return out[..., :NV + NP], out[..., NV + NP:].clamp(-8, 8)
 
@@ -111,7 +115,7 @@ def train(d, width, iters, device, seed=cfg.SEED):
         cut = torch.where(torch.rand(B, generator=g, device=device) < 0.5,
                           torch.randint(1, T + 1, (B,), generator=g, device=device), torch.full((B,), T, device=device))
         mv, mp = masks(B, T, f[:, 0], f[:, 1], cut, device)
-        mu, lv = model(c, d["zn"], d["qn"], mv, mp)
+        mu, lv = model(c, d["zn"], d["qn"], mv, mp, torch.rand(B, generator=g, device=device))
         y = torch.cat([d["zn"], d["qn"]], -1)
         e = nll(mu, lv, y)
         loss = 0.5 * (e[..., :NV].mean() + e[..., NV:].mean())
@@ -166,11 +170,11 @@ def main():
     refs_tr, refs_te = reference_frames(rows, cfg.RGB), reference_frames(test_rows, cfg.TEST_RGB)
     fit_times = []
 
-    def fit(pairs, width, iters):
+    def fit(pairs, width, iters, seed=cfg.SEED):
         tr, info = stack_norm(rows, pairs, None, device)
         torch.cuda.synchronize()
         t0 = time.perf_counter()
-        model = train(tr, width, iters, device)
+        model = train(tr, width, iters, device, seed)
         torch.cuda.synchronize()
         fit_times.append(time.perf_counter() - t0)
         return model, info
@@ -199,64 +203,84 @@ def main():
     hp = best[1]
     print("SELECTED", hp, flush=True)
 
-    # 2. detector by layout CV
     lays = E.layouts_of(cfg.TRAIN + cfg.VALIDATION)
-    collected = {}
-    for held in E.folds(lays):
-        rest = E.pairs_of([l for l in lays if l not in held])
-        model, info = fit(rest, **hp)
-        va, _ = stack_norm(rows, E.pairs_of(held), info, device)
-        xyn = perceive(va, refs_tr, ScenePerception.fit(rest), info, device)
-        for mode in mm.MODES:
-            parts = cnp_parts(model, va, xyn, mode)
-            for w in (E.W_VISION if mode == "vision+proprio" else [0.5]):
-                cls, sc = E.gen_score(E.combine(parts, w))
-                c = collected.setdefault((mode, w), dict(cls=[], sc=[], true=[], contact=[], pain=[]))
-                for k_, v in (("cls", cls), ("sc", sc), ("true", va["item"] * 2 + va["speed"]),
-                              ("contact", va["contact"]), ("pain", va["label"])):
-                    c[k_].append(v)
-        print(f"CV fold {held} done", flush=True)
-        del model
-    det = {}
-    for mode in mm.MODES:
-        step = cfg.OBS_EVERY if mode == "vision" else 1
-        cand = []
-        for (md, w), c in collected.items():
-            if md != mode:
-                continue
-            cls, true = np.concatenate(c["cls"]), np.concatenate(c["true"])
-            early = 100 * np.mean([(cls[:, n - 1] == true).mean() for n in (2, 3, 5, 10, 15, 20)])
-            for r in E.detector(np.concatenate(c["sc"]), np.concatenate(c["contact"]), np.concatenate(c["pain"]), TAUS, KS, step):
-                cand.append(dict(r, w_v=w, early=early))
-        ok = [r for r in cand if r["false_alarm"] == 0] or cand
-        b = max(ok, key=lambda r: (-r["false_alarm"], r["detect_in_time"], r["median_lead"] or 0, r["early"]))
-        det[mode] = dict(tau=b["tau"], k=b["k"], w_v=b["w_v"], cv_detect=b["detect_in_time"], cv_false_alarm=b["false_alarm"],
-                         cv_early_acc=b["early"])
-        print(f"CV {mode:15s} {det[mode]}", flush=True)
 
-    # 3. test: final model on train+validation, with training cost
-    import pynvml
-    pynvml.nvmlInit()
-    gpu = pynvml.nvmlDeviceGetHandleByIndex(0)
-    e0 = pynvml.nvmlDeviceGetTotalEnergyConsumption(gpu)
-    model, info = fit(cfg.TRAIN + cfg.VALIDATION, **hp)
-    energy_j = (pynvml.nvmlDeviceGetTotalEnergyConsumption(gpu) - e0) / 1000
-    n_params = sum(p.numel() for p in model.parameters())
-    perc = ScenePerception.fit(cfg.TRAIN + cfg.VALIDATION)
-    pairs_te = sorted({r["pair"] for r in test_rows})
-    hist, online = [], []
-    for sq in (0.0, 1e-4, 3e-4, 1e-3):
-        te, _ = stack_norm(with_joints(test_rows, "diff1", sq, np.random.default_rng(7)), pairs_te, info, device)
-        xyn = perceive(te, refs_te, perc, info, device)
+    def run_seed(seed):
+        # 2. detector by layout CV
+        lays = E.layouts_of(cfg.TRAIN + cfg.VALIDATION)
+        collected = {}
+        for held in E.folds(lays):
+            rest = E.pairs_of([l for l in lays if l not in held])
+            model, info = fit(rest, **hp, seed=seed)
+            va, _ = stack_norm(rows, E.pairs_of(held), info, device)
+            xyn = perceive(va, refs_tr, ScenePerception.fit(rest), info, device)
+            for mode in mm.MODES:
+                parts = cnp_parts(model, va, xyn, mode)
+                for w in (E.W_VISION if mode == "vision+proprio" else [0.5]):
+                    cls, sc = E.gen_score(E.combine(parts, w))
+                    c = collected.setdefault((mode, w), dict(cls=[], sc=[], true=[], contact=[], pain=[]))
+                    for k_, v in (("cls", cls), ("sc", sc), ("true", va["item"] * 2 + va["speed"]),
+                                  ("contact", va["contact"]), ("pain", va["label"])):
+                        c[k_].append(v)
+            print(f"CV fold {held} done", flush=True)
+            del model
+        det = {}
         for mode in mm.MODES:
-            parts = cnp_parts(model, te, xyn, mode)
-            cls, sc = E.gen_score(E.combine(parts, det[mode]["w_v"]))
-            st, fa, alarm = stop_metrics(sc, te, det[mode]["tau"], det[mode]["k"], cfg.OBS_EVERY if mode == "vision" else 1)
-            online.append(dict(sigma_q=sq, mode=mode, stopped=st, false_alarms=fa, alarm_fast=alarm))
-            if sq == 0:
-                for n in [f for f in FRAMES if f <= E.T_MAX]:
-                    hist.append(accuracy_row(mode, n, cls[:, n - 1] // 2, cls[:, n - 1] % 2, te))
-            print(f"TEST sigma_q {sq:<7} {mode:15s} stopped {st:5.1f}% FA {fa:5.1f}% alarm {alarm}", flush=True)
+            step = cfg.OBS_EVERY if mode == "vision" else 1
+            cand = []
+            for (md, w), c in collected.items():
+                if md != mode:
+                    continue
+                cls, true = np.concatenate(c["cls"]), np.concatenate(c["true"])
+                early = 100 * np.mean([(cls[:, n - 1] == true).mean() for n in (2, 3, 5, 10, 15, 20)])
+                for r in E.detector(np.concatenate(c["sc"]), np.concatenate(c["contact"]), np.concatenate(c["pain"]), TAUS, KS, step):
+                    cand.append(dict(r, w_v=w, early=early))
+            ok = [r for r in cand if r["false_alarm"] == 0] or cand
+            b = max(ok, key=lambda r: (-r["false_alarm"], r["detect_in_time"], r["median_lead"] or 0, r["early"]))
+            det[mode] = dict(tau=b["tau"], k=b["k"], w_v=b["w_v"], cv_detect=b["detect_in_time"], cv_false_alarm=b["false_alarm"],
+                             cv_early_acc=b["early"])
+            print(f"[seed {seed}] CV {mode:15s} {det[mode]}", flush=True)
+
+        # 3. test: final model on train+validation, with training cost
+        import pynvml
+        pynvml.nvmlInit()
+        gpu = pynvml.nvmlDeviceGetHandleByIndex(0)
+        e0 = pynvml.nvmlDeviceGetTotalEnergyConsumption(gpu)
+        model, info = fit(cfg.TRAIN + cfg.VALIDATION, **hp, seed=seed)
+        energy_j = (pynvml.nvmlDeviceGetTotalEnergyConsumption(gpu) - e0) / 1000
+        n_params = sum(p.numel() for p in model.parameters())
+        perc = ScenePerception.fit(cfg.TRAIN + cfg.VALIDATION)
+        pairs_te = sorted({r["pair"] for r in test_rows})
+        hist, online = [], []
+        for sq in (0.0, 1e-4, 3e-4, 1e-3):
+            te, _ = stack_norm(with_joints(test_rows, "diff1", sq, np.random.default_rng(7)), pairs_te, info, device)
+            xyn = perceive(te, refs_te, perc, info, device)
+            for mode in mm.MODES:
+                parts = cnp_parts(model, te, xyn, mode)
+                cls, sc = E.gen_score(E.combine(parts, det[mode]["w_v"]))
+                st, fa, alarm = stop_metrics(sc, te, det[mode]["tau"], det[mode]["k"], cfg.OBS_EVERY if mode == "vision" else 1)
+                online.append(dict(seed=seed, sigma_q=sq, mode=mode, stopped=st, false_alarms=fa, alarm_fast=alarm))
+                if sq == 0:
+                    for n in [f for f in FRAMES if f <= E.T_MAX]:
+                        hist.append(accuracy_row(mode, n, cls[:, n - 1] // 2, cls[:, n - 1] % 2, te))
+                print(f"[seed {seed}] TEST sigma_q {sq:<7} {mode:15s} stopped {st:5.1f}% FA {fa:5.1f}% alarm {alarm}", flush=True)
+        return det, model, info, perc, pairs_te, hist, online, energy_j, n_params
+
+    # 2-3. for every seed (as for the CESN): detector by layout CV, then the test once
+    all_online, dets = [], {}
+    for seed in SEEDS:
+        res = run_seed(seed)
+        dets[seed] = res[0]
+        all_online += res[6]
+        if seed == cfg.SEED:
+            det, model, info, perc, pairs_te, hist, online, energy_j, n_params = res
+        else:
+            del res
+    csv_write(OUT / "online_seeds.csv", all_online)
+    for mode in mm.MODES:
+        r = [o for o in all_online if o["mode"] == mode and o["sigma_q"] == 0]
+        print(f"SEEDS {mode:15s} stopped {np.mean([o['stopped'] for o in r]):.1f} +- {np.std([o['stopped'] for o in r]):.1f} | "
+              f"FA {np.mean([o['false_alarms'] for o in r]):.1f} +- {np.std([o['false_alarms'] for o in r]):.1f}", flush=True)
     csv_write(OUT / "history.csv", hist)
     csv_write(OUT / "online.csv", online)
     for mode in mm.MODES:
@@ -279,9 +303,9 @@ def main():
                                     proprio=float((mu[:, s:e, NV:] - te["qn"][:, s:e]).square().mean().sqrt()))
                             for w, (s, e) in (("first 30 steps", (0, 30)), ("whole episode", (0, T)))}
             print("SHARED", name, shared[name], flush=True)
-    n_fits = len(GRID["width"]) * len(GRID["iters"]) + len(E.folds(lays)) + 1
+    n_fits = len(GRID["width"]) * len(GRID["iters"]) + len(SEEDS) * (len(E.folds(lays)) + 1)
     (OUT / "summary.json").write_text(json.dumps(dict(
-        selected=hp, selection_score_early=best[0][0], detector=det, shared=shared, parameters=n_params,
+        selected=hp, selection_score_early=best[0][0], detector=det, detectors_per_seed=dets, shared=shared, parameters=n_params,
         final_fit_s=fit_times[-1], final_fit_gpu_energy_j=energy_j, fits_for_selection=n_fits,
         selection_fit_s_total=float(sum(fit_times))), indent=2))
     print(f"COST params {n_params:,} | final fit {fit_times[-1]:.1f} s, {energy_j:.0f} J | {n_fits} fits, "
