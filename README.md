@@ -162,6 +162,14 @@ episode at 0 / 0.1 / 0.3 / 1 mrad, no false alarm at any) and a threshold switch
 estimate from the second differences of the angles: 1.9% false alarms on clean input, still 98% stopped
 at 1 mrad.
 
+## Baseline: Conditional Neural Process (dense)
+`experiments/baseline_cnp.py`: a CNP / CNMP (the model behind DMBN) with per-modality encoders averaged
+causally, a decoder conditioned on the hypothesis, random modality dropout and cut-off in training,
+inverted like the CESN, width and iterations on validation, detector by layout CV. Accuracy after 20 / 45
+steps 96 / 100% (CESN 92 / 99) but after 5 steps 43% (CESN 68); stopped 70.4% / 0% false alarms at step 47
+(CESN 100% at step 7); symmetric modality sharing (vision halves the joint error vs no observation);
+30 s and 10.4 kJ per training (CESN 3.2 s, 0.6 kJ).
+
 ## Negative results kept on record
 - Linear state head on the AE (`--state-weight --state-linear`): did not remove the gripper offset on
   the triangle layouts; the cause was position coverage, which the dense layouts fixed.

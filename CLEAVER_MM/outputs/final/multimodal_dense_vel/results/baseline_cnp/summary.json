@@ -1,0 +1,80 @@
+{
+  "selected": {
+    "width": 256,
+    "iters": 2000
+  },
+  "selection_score_early": 36.57407407407407,
+  "detector": {
+    "vision": {
+      "tau": 0.4,
+      "k": 2,
+      "w_v": 0.5,
+      "cv_detect": 21.296296296296298,
+      "cv_false_alarm": 0.0,
+      "cv_early_acc": 27.31481481481482
+    },
+    "proprio": {
+      "tau": 0.4,
+      "k": 2,
+      "w_v": 0.5,
+      "cv_detect": 75.92592592592592,
+      "cv_false_alarm": 0.0,
+      "cv_early_acc": 49.228395061728385
+    },
+    "vision+proprio": {
+      "tau": 0.4,
+      "k": 2,
+      "w_v": 0.1,
+      "cv_detect": 78.70370370370371,
+      "cv_false_alarm": 0.0,
+      "cv_early_acc": 48.30246913580247
+    }
+  },
+  "shared": {
+    "both": {
+      "first 30 steps": {
+        "vision": 0.07744909822940826,
+        "proprio": 0.4250344932079315
+      },
+      "whole episode": {
+        "vision": 0.14189118146896362,
+        "proprio": 0.3028770685195923
+      }
+    },
+    "vision": {
+      "first 30 steps": {
+        "vision": 0.09337969869375229,
+        "proprio": 0.4508844316005707
+      },
+      "whole episode": {
+        "vision": 0.15383030474185944,
+        "proprio": 0.31167176365852356
+      }
+    },
+    "proprio": {
+      "first 30 steps": {
+        "vision": 0.07255544513463974,
+        "proprio": 0.40638962388038635
+      },
+      "whole episode": {
+        "vision": 0.14217200875282288,
+        "proprio": 0.30003485083580017
+      }
+    },
+    "none": {
+      "first 30 steps": {
+        "vision": 0.40117570757865906,
+        "proprio": 0.9440314173698425
+      },
+      "whole episode": {
+        "vision": 0.6214678287506104,
+        "proprio": 0.6565195322036743
+      }
+    }
+  },
+  "parameters": 507676,
+  "final_fit_s": 30.230293649015948,
+  "final_fit_gpu_energy_j": 10357.136,
+  "fits_for_selection": 11,
+  "selection_fit_s_total": 348.0841703210026
+}

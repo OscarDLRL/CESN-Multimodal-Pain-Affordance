@@ -125,6 +125,7 @@ def three_stages(gifs):
         stages["noise"] = (lambda: py("CLEAVER_MM.experiments.noise_robustness"), [RES / "noise" / "results.csv"])
         stages["noise_eps"] = (lambda: py("CLEAVER_MM.experiments.noise_eps"), [RES / "noise_eps" / "results.csv"])
         stages["real_sensors"] = (lambda: py("CLEAVER_MM.experiments.real_sensors"), [RES / "real_sensors" / "results.csv"])
+        stages["baseline_cnp"] = (lambda: py("CLEAVER_MM.experiments.baseline_cnp"), [RES / "baseline_cnp" / "summary.json"])
         stages["adaptive_detector"] = (lambda: py("CLEAVER_MM.experiments.adaptive_detector"),
                                        [RES / "real_sensors" / "adaptive_results.csv"])
     stages["figures"] = figures
