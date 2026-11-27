@@ -727,19 +727,50 @@ weight chosen on clean data trusts proprioception (vision weight 0.1).
 
 \paragraph{Training on noisy copies}
 Feeding noise into an echo state network during teacher forcing is a known way to make its feedback
-loop robust to its own prediction errors~\cite{jaeger2001,lukosevicius2012}. We trained two further
-CESNs on the clean episodes plus two noisy copies of each, the noisy observations fed back into the
-reservoir and the readout targets kept clean, at $(\sigma_q,\sigma_{px})=(0.003, 0.02)$ and
-$(0.01, 0.05)$, levels fixed before the test; each got its own detector by layout cross-validation at
-its training noise. Both were worse everywhere, including at the noise they were trained on: their
-cross-validated detection was 29\,\% and 14\,\% (99\,\% for the clean CESN), and on the clean test set
-they stopped 74\,\% and 76\,\% of the painful episodes with 6\,\% and 52\,\% false alarms. At these levels
-the joint differences carry no information, so the noisy copies teach the readout to ignore the
-proprioceptive dynamics rather than to filter them. Robustness requires a velocity estimate that
-averages over several steps, or noise levels matched to real encoders; a noise model of the real
-robot is needed before this can be settled. The generative structure offers a fallback the current
-detector does not use: a modality whose whitened prediction error becomes implausible can be replaced
-by the CESN's own prediction, as in the single-modality modes.
+loop robust~\cite{jaeger2001,lukosevicius2012}: in use, the reservoir receives imperfect values, either
+sensor readings or its own predictions. It does not interfere with the inversion, since the context
+during training is still the true one and only the fed-back observations are perturbed. We expressed the
+noise in the CESN's normalised units, where every channel has unit scale, as a level $\varepsilon$:
+uniform noise in $[-\varepsilon,\varepsilon]$ on the dynamic visual latents and Gaussian noise of s.d.\
+$\varepsilon$ on the proprioceptive channels. For the joints we used two variants, noise on every
+channel independently (angles and differences, each at $\varepsilon$ of its own scale) and noise on the
+angles only, with the differences recomputed. A CESN was teacher forced on the clean episodes plus two
+noisy copies of each at $\varepsilon=10\,\%$, the noisy observations fed back and the readout targets
+kept clean, and its detector was chosen by layout cross-validation at that noise. The training level
+was fixed before the test; Table~\ref{tab:noisetrain} reports every test level.
+
+\begin{table}[H]
+\centering
+\caption{Normalised feedback noise $\varepsilon$ on both modalities (per-channel variant), test, vision
++ proprioception: stopped in time / false alarms (\%), and accuracy after 20 steps. Clean CESN vs.\ CESN
+trained with noisy copies at $\varepsilon=10\,\%$.}
+\label{tab:noisetrain}
+\begin{tabular}{lcc}
+\toprule
+Test $\varepsilon$ & Clean training & Trained at 10\,\%\\\midrule
+0 (perfect input) & 100 / 0.0 (92) & 100 / 5.6 (98)\\
+3\,\% & 100 / 0.0 (94) & 100 / 3.7 (98)\\
+10\,\% & 94.4 / 0.0 (88) & 100 / 0.0 (99)\\
+30\,\% & 0.0 / 0.0 (75) & \textbf{100 / 0.0} (91)\\
+50\,\% & 0.0 / 0.0 (70) & 68.5 / 0.0 (87)\\\midrule
+CV detection at 0 false alarms & 99.1 & 100\\\bottomrule
+\end{tabular}
+\end{table}
+
+With per-channel noise, training on noisy copies moved the breaking point from about 10\,\% to beyond
+30\,\%: at $\varepsilon=30\,\%$ the clean CESN stops none of the painful episodes and the noise-trained
+one all of them, without false alarms. It also identified target and speed better on perfect input
+(98 vs.\ 92\,\% after 20 steps) and made vision alone more sensitive (85 vs.\ 70\,\% stopped). The price
+is paid on perfect input: its detector, chosen at the training noise, raises 5.6\,\% false alarms
+(9.3\,\% with proprioception or vision alone), which disappear from $\varepsilon=10\,\%$ on. Noise on
+the angles with recomputed differences remained fatal for both CESNs, already at $\varepsilon=3\,\%$
+of the angle scale, and training at $\varepsilon=10\,\%$ in that variant ruined the model
+(cross-validated detection 13\,\%), as did an earlier attempt with absolute joint noise of 3 and
+10\,mrad. Robustness to noise on the joint differences can be trained; noise on the angles must be kept
+out of the differences by the velocity estimate itself, for instance by differencing over several steps
+or filtering. The generative structure also offers a fallback the current detector does not use: a
+modality whose whitened prediction error becomes implausible can be replaced by the CESN's own
+prediction, as in the single-modality modes.
 
 \subsection{Continuous Approach Speed}
 \label{sec:speed}
@@ -851,8 +882,9 @@ by a fixture, and a declared pain rule (backed by, but not derived from, the con
 set has 54 painful episodes in 18 scene groups, so the confidence intervals are wide; seed variability
 is reported for the CESN but not for the MLP. The closed loop replays recorded plans with a stop, so the
 observations before the alarm equal the recorded ones; perturbations and replanning are untested. With
-joint differences as proprioception, the detector fails under joint noise of $3\cdot10^{-4}$\,rad, and
-training on noisy copies did not help (Sec.~\ref{sec:noise}). The shared state is driven almost only by
+joint differences as proprioception, the detector fails under joint noise of $3\cdot10^{-4}$\,rad;
+training on noisy copies makes it robust to noise on the differences but not to noise on the angles
+that the differencing amplifies, and costs a few false alarms on perfect input (Sec.~\ref{sec:noise}). The shared state is driven almost only by
 proprioception (Sec.~\ref{sec:shared}). The detector interrupts rather than replans the motion. Vision alone does not interpolate well,
 and the perception error for the cleaver (15.5\,mm) is the largest of the three objects. A nearest
 neighbour on raw proprioception remains faster at identifying target and speed in this dataset.
@@ -871,9 +903,10 @@ optimisers at a fraction of their cost. In closed loop, the robot avoided every 
 tasks, with one false stop in 108 safe approaches (a brick just below the speed threshold), and the
 results hold across reservoir seeds (two speeds: 99.3\,\% stopped, 1.1\,\% false alarms; continuous
 speed: 100\,\% and 0.7\,\%). Proprioception reaches the visual prediction through the shared reservoir
-state, but vision barely shapes that state. Camera noise is tolerated, joint noise of the size of real
-encoder noise is not, because the joint differences amplify it, and training on noisy copies did not
-fix this. Open problems are a noise-robust velocity estimate, symmetric sharing between modalities
+state, but vision barely shapes that state. Camera noise is tolerated; training on noisy copies at 10\,\% of the
+normalised scale moved the breaking point of the detector from about 10\,\% to beyond 30\,\% noise, at
+the cost of a few false alarms on perfect input; joint noise of the size of real encoder noise still
+breaks it through the joint differences, which call for a filtered velocity estimate. Open problems are a noise-robust velocity estimate, symmetric sharing between modalities
 (e.g.\ training with one modality withheld, as in DMBN), the slow early identification compared with a
 nearest neighbour on proprioception, vision-only inference, and long-horizon cross-modal prediction,
 for which a reservoir with two time scales is the next step.

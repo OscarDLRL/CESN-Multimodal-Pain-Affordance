@@ -24,6 +24,7 @@ Stages for three / dense (approximate time on an RTX 3090):
   seeds           4 more reservoir seeds + bootstrap confidence intervals                  ~20-40 min
   shared_state    (dense, speed) one shared state? cross-modal transfer + leakage check      <1 min
   noise           (dense, speed) sensor noise on test, CESNs trained on noisy copies        ~30 min
+  noise_eps       (dense, speed) normalised feedback noise eps, training on noisy copies    ~15 min
   figures         <MM_OUT>/{dataset,experiments}/*.png and <MM_OUT>/RESULTS.md              <1 min
 Nothing is ever selected on test: every choice is made on validation or layout cross-validation.
 """
@@ -121,6 +122,7 @@ def three_stages(gifs):
         stages["seeds"] = (seeds, [RES / "seeds_summary.json"])
         stages["shared_state"] = (lambda: py("CLEAVER_MM.experiments.shared_state"), [RES / "shared_state.json"])
         stages["noise"] = (lambda: py("CLEAVER_MM.experiments.noise_robustness"), [RES / "noise" / "results.csv"])
+        stages["noise_eps"] = (lambda: py("CLEAVER_MM.experiments.noise_eps"), [RES / "noise_eps" / "results.csv"])
     stages["figures"] = figures
     return stages
 

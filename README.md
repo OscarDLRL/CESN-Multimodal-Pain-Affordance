@@ -149,8 +149,11 @@ them (NRMSE 0.051 vs 0.046, first 30 steps; 0.087 without observations); vision 
 unobserved modality of the test set by noise leaves every single-modality decision score unchanged.
 `experiments/noise_robustness.py`: camera noise is tolerated (vision + proprio 100% stopped up to pixel
 s.d. 0.1); joint noise of 3e-4 rad drops it to 22% because the joint differences amplify it (angles alone
-survive 1e-2 rad on validation). CESNs trained on noisy copies (0.003 rad / 0.02 and 0.01 rad / 0.05)
-were worse everywhere, also at their own training noise.
+survive 1e-2 rad on validation). CESNs trained on noisy copies in physical units (0.003 rad / 0.02 and 0.01 rad / 0.05)
+were worse everywhere. `experiments/noise_eps.py`: noise eps in normalised units (vision uniform +-eps,
+joints Gaussian s.d. eps per channel): a CESN trained on two noisy copies at eps = 10% stops 100% of the
+painful test episodes with 0% false alarms up to eps = 30% (clean CESN: 0% at 30%), at the cost of 5.6%
+false alarms on perfect input; noise on the angles with recomputed differences stays fatal at eps = 3%.
 
 ## Negative results kept on record
 - Linear state head on the AE (`--state-weight --state-linear`): did not remove the gripper offset on
