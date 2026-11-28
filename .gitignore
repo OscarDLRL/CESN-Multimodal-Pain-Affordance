@@ -21,3 +21,16 @@ __pycache__/
 /CLEAVER_MM/outputs/*
 !/CLEAVER_MM/outputs/final/
 paper/*.zip
+# the decoded prediction GIFs are results (about 10 MB in total)
+!/CLEAVER_MM/outputs/final/*/experiments/predictions/*.gif
+# LaTeX build files
+*.aux
+*.bbl
+*.blg
+*.out
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+# Office / LibreOffice lock files
+~$*
+.~lock.*#

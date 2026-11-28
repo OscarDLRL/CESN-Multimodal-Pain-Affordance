@@ -1,0 +1,13 @@
+{
+  "selected": {
+    "leak": 0.15,
+    "gain_p": 1.0,
+    "gain_v": 3.0,
+    "training": "MD1",
+    "noise": "none",
+    "inputs": "full"
+  },
+  "score": 54.24382716049382,
+  "deployed_score": 52.59773662551441,
+  "criterion": "validation only: mean of A (clean early accuracy over modes), B (V+P, joint noise 1 mrad + 10% visual), C (V+P, four sensor failures from step 5, oracle switch)"
+}
