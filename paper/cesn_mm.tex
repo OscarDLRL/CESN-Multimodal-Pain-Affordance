@@ -58,8 +58,8 @@
 
 \begin{document}
 
-\title{CESN-MM: Multimodal Context Inversion for Pain Affordance\\
-with Multiple Objects and Approach Speed}
+\title{One Reservoir, Two Modalities: Can an Echo State Network\\
+Learn a Shared Multimodal Space, and Run on a Real Robot?}
 
 \author{
     \IEEEauthorblockN{Oscar de la Rosa}
@@ -72,23 +72,66 @@ with Multiple Objects and Approach Speed}
 
 \maketitle
 
+\begin{abstract}
+Learned multimodal models such as Conditional Neural Movement Primitives (CNMP) and Deep Modality
+Blending Networks (DMBN) build a latent space shared by all modalities, so that any subset of observed
+modalities predicts all of them. We ask whether a single echo state network, whose only trained part is a
+linear readout, can hold such a shared space, at what cost, and whether the resulting model meets the
+requirements of a real robot. The testbed is pain affordance: a robot must anticipate, from vision and
+proprioception, whether touching one of three visible objects at a given speed will hurt. With plain
+teacher forcing the reservoir state is shared in one direction only: joint angles reproduce 99.9\,\% of
+the state reached with both modalities, the camera 0.4\,\%. Refitting the readout on states obtained with
+one modality withheld, the CESN analogue of DMBN's modality blending, raises the visual share to 23\,\%,
+makes vision alone sufficient to stop every painful approach and improves free-running prediction
+sevenfold, at the cost of one false alarm in 54 safe episodes, slightly later early decisions and twice
+the fitting time. Vision still does not improve the joint prediction beyond what the context gives, which
+the CNMP achieves; the CNMP, however, stops less than half of the painful approaches and costs 16 times the
+training energy. Towards a real robot, the detector runs within 2\,ms per 50\,ms control step, avoids every
+painful contact in closed-loop simulation across five seeds, tolerates joint-encoder noise up to 1\,mrad
+when trained over a noise range, and survives sensor failures by replacing the failed modality with its own
+prediction. A hardware experiment is still required.
+\end{abstract}
+
 % ==================================================
 \section{Introduction}
-CESN-Vision showed that a Contextual Echo State Network (CESN) conditioned on the interaction outcome can
-infer, by comparing generative hypotheses against incoming camera latents, whether an ongoing grasp leads
-to hazardous contact, and can stop the robot in a closed-loop simulator. Its limitations motivate this
-work: a single object per scene, a binary SAFE/PAIN context, paired trajectories that diverge early
-enough for direct classifiers to match the CESN, and test positions on the training grid.
+Echo state networks (ESNs) are attractive for robot learning: the recurrent reservoir is random and
+fixed, only a linear readout is fitted, in one ridge regression, and the network runs one cheap update per
+control step. Whether this simplicity is enough for multimodal learning is open. Learned models such as
+Conditional Neural Movement Primitives (CNMP)~\cite{seker2019cnmp} and Deep Modality Blending Networks
+(DMBN)~\cite{seker2022dmbn} encode each modality, blend the encodings into one latent and decode every
+modality from it, trained by backpropagation with modalities withheld at random, so that any subset of
+observed modalities predicts all of them. This paper asks two questions.
 
-Here the pain affordance depends on \emph{what} is touched and \emph{how}: three objects are on the table
-in every episode, and whether a touch hurts depends on the object and on the approach speed. A single
-image therefore no longer identifies the outcome; the target must be inferred from the motion. The CESN
-receives two modalities, vision (autoencoder latents) and proprioception (joint angles), and inverts its
-context over all (target object, speed) hypotheses. We evaluate generalisation to object positions never
-seen in training, compare against a fully connected network and a Conditional Neural Movement Primitive, both trained by
-backpropagation on the same inputs, and measure the computational cost of training. An extension to a continuous approach speed is
-reported in Sec.~\ref{sec:speed}, and the inversion is compared with gradient optimisers and simpler
-methods in Sec.~\ref{sec:optim}.
+\textbf{Q1: Can a single ESN hold a truly shared modality space, as CNMP and DMBN do, and if so, at what
+cost?} In a contextual ESN (CESN) both modalities enter one reservoir through their own feedback weights
+and one readout predicts both from the common state, so the \emph{architecture} is shared by
+construction. Whether the \emph{state} is shared is an empirical question. We call it truly shared when
+(i) each modality alone drives the reservoir towards the state reached with both, (ii) observing one
+modality improves the prediction of the other beyond what the context alone gives, and (iii) both hold in
+both directions. We measure the three properties, ask what it takes to obtain them (training procedure,
+feedback gains, selection) and what is sacrificed (early detection, false alarms, prediction quality,
+training cost), and compare with a CNMP with DMBN-style blending trained under the same protocol.
+
+\textbf{Q2: Can the model be used on a real robot?} Deployment needs decisions within the control
+period, tolerance to the noise of real joint encoders and cameras, graceful degradation when a sensor
+fails, and results that do not depend on one lucky seed. We test each requirement in closed loop in
+simulation and state what remains for hardware.
+
+The testbed is the pain affordance problem of CESN-Vision, where a CESN conditioned on the interaction
+outcome inferred, by comparing generative hypotheses against camera latents, whether a grasp leads to
+hazardous contact. Here the task is made multimodal by design: three objects are on the table in every
+episode, and whether a touch hurts depends on the object and on the approach speed. A single image
+therefore does not identify the outcome; the target must be inferred from the motion, which the joints
+reveal early and the camera reveals late, so the two modalities carry complementary information and
+sharing between them matters. The CESN inverts its context over all (target, speed) hypotheses.
+
+In short, the answer to Q1 is \emph{partly}: with plain teacher forcing the state is shared one way only
+(proprioception reaches vision, not the reverse); training the readout with a modality withheld makes the
+state markedly more symmetric and the single-modality modes much stronger, but it does not create a
+cross-modal gain from vision to joints, which the CNMP has, and it costs a few false alarms, slightly
+later decisions and twice the fitting time, still far below the cost of the CNMP
+(Sec.~\ref{sec:q1}). For Q2, every requirement we could test in simulation is met within stated ranges;
+a hardware experiment is the remaining step (Sec.~\ref{sec:q2}).
 
 % ==================================================
 \section{Dataset Generation}
@@ -323,7 +366,11 @@ criterion: window $W\in\{10,30,60\}$, epochs $\in\{100,300\}$ and weight decay $
 are chosen jointly with its detector by the same cross-validation, one model per observation mode.
 
 % ==================================================
-\section{Experimental Results}
+\section{Testbed Results: Pain Anticipation}
+\label{sec:testbed}
+The results of this section use the deployed CESN (teacher forcing on both modalities) and establish
+that the task is solved, before Q1 and Q2 examine how.
+
 \subsection{Visual Reconstruction}
 On validation, the static region (pixels whose change from $I_0$ is below 0.01) is reconstructed with
 mean absolute error 0.0011, and the reconstructed gripper lies 0 pixels (median, 4.2\,mm at the 90th
@@ -398,146 +445,199 @@ Vision + proprio & \textbf{100} & 100 / 100 & \textbf{0.0} & 7\\\bottomrule
 \label{fig:stop}
 \end{figure}
 
-\subsection{Closed-Loop Pain Avoidance}
-The detector then ran inside ManiSkill on all 108 test episodes of each task, with live observations:
-proprioception at every control step and the camera, encoded by the autoencoder, every five steps. It
-keeps one reservoir state and one accumulated loss per hypothesis, so a decision costs one reservoir
-update per hypothesis. On alarm the arm holds its current joint configuration until the end of the
-episode. CESN, perception, normalisation and detector are fitted exactly as for the offline evaluation.
-In both tasks every painful approach was stopped before any contact with the target, including at the
-moved positions and, in the continuous task, at the unseen speeds, and no non-target object was touched
-(Table~\ref{tab:closedloop}). No safe approach was stopped in the two-speed task; in the continuous task
-one was (a brick at 7.5\,cm/s, just below the 8.5\,cm/s threshold, on a moved position), the same false
-alarm as offline. All alarms but one fell on the same step as in the offline evaluation, as the
-observations before the stop are those of the recorded episodes; the exception came one step later
-(step 13 instead of 12), still 48 steps before contact.
+% ==================================================
+\section{Q1: One Reservoir, One Shared Multimodal Space?}
+\label{sec:q1}
+The deployed CESN of the previous section is trained with teacher forcing on both modalities. We first
+measure whether its state is shared (Sec.~\ref{sec:shared}), then change only the readout training to
+withhold modalities as DMBN does (Sec.~\ref{sec:md}), and finally compare with the learned alternatives
+and their cost.
+
+\subsection{One State for Both Modalities}
+\label{sec:shared}
+Deep Modality Blending Networks (DMBN)~\cite{seker2022dmbn} encode each modality separately, blend the
+encodings into one shared latent with random weights during training, and decode every modality from
+that latent, so that any subset of observed modalities predicts all of them. The CESN has the same
+structure without a learned encoder: each modality enters one reservoir through its own feedback
+weights, a single readout predicts both modalities from the shared state, and a missing modality is
+replaced by its own prediction. Unlike DMBN, it is trained only with both modalities present.
+
+To test whether the state is really shared, we ran the CESN under the true hypothesis on the test set
+with both modalities, with one, and with none (context only, the network feeding back its own
+predictions), and compared the predictions of each modality (Table~\ref{tab:shared}). Information can
+reach the readout of an unobserved modality only through the reservoir state, so cross-modal transfer
+shows as an error below the no-observation run. We also measured how much of the observation-driven part
+of the state, the difference between the runs with both modalities and with none, one modality alone
+reproduces: $1-\lVert r^{(m)}-r^{(vp)}\rVert^2/\lVert r^{(\varnothing)}-r^{(vp)}\rVert^2$.
 
 \begin{table}[H]
 \centering
-\caption{Closed-loop results in ManiSkill (test, vision + proprioception).}
-\label{tab:closedloop}
+\caption{Shared state, test, true hypothesis: NRMSE of each predicted modality (vision / proprioception)
+under each observation condition, and fraction of the state recovered by one modality.}
+\label{tab:shared}
 \begin{tabular}{lcc}
 \toprule
-Metric & Two speeds & Continuous speed\\\midrule
-Painful / safe episodes & 54 / 54 & 54 / 54\\
-Painful contacts avoided & 100\,\% & 100\,\%\\
-\quad moved / anchor target & 100 / 100\,\% & 100 / 100\,\%\\
-False stops & 0\,\% & 1.9\,\% (1 of 54)\\
-Median / minimum lead (steps) & 51.5 / 48 & 62 / 41\\
-Alarms identical to offline & 100\,\% & 99.1\,\%\\
-Hypotheses per step & 6 & 75\\
-Mean / max.\ detector step (ms) & 1.5 / 32 & 1.7 / 31\\\bottomrule
+Observed & First 30 steps & Whole episode\\\midrule
+Both & 0.046 / 0.075 & 0.135 / 0.119\\
+Proprioception only & \textbf{0.051} / 0.076 & \textbf{0.396} / 0.160\\
+Vision only & 0.079 / \textbf{0.263} & 0.729 / \textbf{1.576}\\
+None (context only) & 0.087 / 0.260 & 1.021 / 1.702\\
+Training mean & 0.311 / 0.937 & 0.881 / 0.756\\\midrule
+State recovered, proprioception only & 99.9\,\% & 98.7\,\%\\
+State recovered, vision only & 0.4\,\% & 5.6\,\%\\\bottomrule
 \end{tabular}
 \end{table}
 
-The detector step includes the autoencoder on observation steps; the slowest step (32\,ms, the first of
-an episode, with kernel warm-up) stays below the 50\,ms control period. With zero misses on 54 painful episodes, the rule of three
-bounds the true miss rate below 5.6\,\% at 95\,\% confidence.
+The state is shared but the sharing is one-sided. Joint angles alone bring the state to where both
+modalities bring it, and the CESN then predicts the camera latents almost as well as when it sees them
+(0.051 vs.\ 0.046 over the first 30 steps, against 0.087 without observations): proprioception reaches
+vision through the reservoir. The camera barely moves the state, so with vision alone the joint
+prediction is no better than without any observation (0.263 vs.\ 0.260). The vision-only mode decides
+mainly through its loss, the match between observed latents and the latents generated under each
+context, rather than through visual feedback. The joint-velocity proprioception was given a gain of
+$\gamma_p=3$ by the validation; the visual gain $\gamma_v$ was never selected, and training with one
+modality withheld at random, as DMBN does, is the direct way to make the sharing symmetric.
 
-\subsection{Variability across Seeds}
-Every number above comes from reservoir seed 42. We repeated the detector selection (layout
-cross-validation, reservoir size, leak and gain kept) and the test evaluation with four more seeds
-(Table~\ref{tab:seeds}). Confidence intervals of the mean over seeds come from 5000 bootstrap
-resamples of the 18 (layout, robot start) groups of the test set, not of single episodes, since
-episodes of one group share the scene. Seed 42 lies at the upper end of the range for the two-speed
-task (100\,\% stopped against a mean of 99.3\,\%).
+\subsection{Training with a Modality Withheld}
+\label{sec:md}
+DMBN obtains a symmetric latent by training with random modality weights. The CESN analogue changes only
+the readout fit. After the teacher-forced pass, every training episode is run three more times with the
+deployment observation schedules (both modalities, vision only, proprioception only), the missing
+modality fed back from the CESN's own prediction, and the readout is refitted on the teacher-forced
+states together with these states, the targets always being the true observations (modality-dropout
+training, MD). The reservoir, its random weights and the single ridge solve are unchanged; the cost is
+three extra passes over the training set.
 
-\begin{table}[H]
-\centering
-\caption{Five reservoir seeds, test, vision + proprioception: mean $\pm$ s.d.\ (95\,\% CI of the mean).}
-\label{tab:seeds}
-\begin{tabular}{lcc}
-\toprule
-& Two speeds & Continuous speed\\\midrule
-Stopped in time (\%) & $99.3\pm1.7$ (98.1--100) & $100\pm0$ (100--100)\\
-False alarms (\%) & $1.1\pm2.5$ (0--3.0) & $0.7\pm1.0$ (0--1.9)\\
-Alarm step, fast pain & $7.3\pm1.1$ & $11.8\pm0.4$\\
-Acc.\ after 10 steps (\%) & $76.1\pm3.8$ & $83.5\pm7.1$\\
-Acc.\ after 20 steps (\%) & $92.0\pm1.4$ & $98.5\pm1.1$\\
-Speed MAE after 20 steps (cm/s) & -- & $0.3\pm0.0$\\\bottomrule
-\end{tabular}
-\end{table}
-
-Vision alone varies much more across seeds (stopped $68.5\pm8.7$\,\% and $96.7\pm3.8$\,\%, the latter
-with $5.9\pm4.4$\,\% false alarms); proprioception alone stops $98.9$\,\% in both tasks
-($\pm1.7$ and $\pm2.5$) with at most $1.5$\,\% false alarms on average.
-
-\subsection{Reservoir Size}
-\label{sec:size}
-The reservoir size was first inherited from CESN-Vision (1500 units). We repeated the whole selection
-(leak and gain on validation, detector by layout cross-validation) with 3000 and 5000 units in both tasks
-and adopted the size with the best validation criterion (Table~\ref{tab:size}). With 3000 units the
-dense task improved on both selection criteria; in the continuous task 5000 units were slightly better
-on validation (52.1 vs.\ 50.3) at three times the cost, so one size, 3000, serves both. The test results
-over five seeds agree on the two-speed task: proprioception alone stops 98.9\,\% instead of 93.3\,\%,
-accuracy after 20 steps rises from 80\,\% to 92\,\%, and the minimum closed-loop lead from 16 to 48
-steps. Not everything improves: vision alone stops fewer painful episodes on the two-speed task, the
-continuous task loses early accuracy with both modalities (83.5 vs.\ 91.1\,\% after 10 steps), false
-alarms rise slightly, and long-horizon prediction from vision degrades (Sec.~\ref{sec:cross}). With
-5000 units cross-validated detection on the two-speed task fell to 93\,\% and vision alone degraded late
-in the episode. A training costs 3.5 times the GPU energy of the 1500-unit reservoir with 3000 units and
-about 10 times with 5000.
+Rather than adopting MD alone, we searched 240 variants of the single reservoir on the validation layouts
+only: leak (0.15, 0.3), proprioceptive gain $\gamma_p$ (1, 3), visual gain $\gamma_v$ (1, 3, 10), five
+training procedures (teacher forcing; MD with the dropout states at weight 0.25 or 1; two closed-loop
+variants with sparse random key frames), with or without noise-range copies, and each modality driving all
+units or a random half. The criterion was fixed before the search: the mean of clean early accuracy over
+the three observation modes, early accuracy under 1\,mrad joint noise and 10\,\% visual noise, and early
+accuracy under four sensor failures (Sec.~\ref{sec:faults}). The winner is MD at weight 1 with
+$\gamma_p=1$, $\gamma_v=3$ (score 54.2 against 52.6 for the deployed CESN); the visual gain, fixed at 1
+until now, is three times the proprioceptive one. The detector was re-selected by layout cross-validation
+and the model evaluated once on test (Table~\ref{tab:md}).
 
 \begin{table}[H]
 \centering
-\caption{Reservoir size. Selection criteria (validation early accuracy, layout-CV detection at zero
-false alarms, vision + proprioception), test over five seeds (vision + proprioception unless noted),
-and cost of one training (GPU energy, CPU-seconds on CPU).}
-\label{tab:size}
+\caption{Teacher forcing (deployed) vs.\ modality-dropout training (selected on validation); test,
+true hypothesis for the sharing rows. NRMSE over the first 30 steps, no observation in parentheses.}
+\label{tab:md}
 \setlength{\tabcolsep}{3pt}
-\begin{tabular}{lcccccc}
+\begin{tabular}{lcc}
 \toprule
-& \multicolumn{3}{c}{Two speeds} & \multicolumn{3}{c}{Continuous speed}\\
-Units & 1500 & \textbf{3000} & 5000 & 1500 & \textbf{3000} & 5000\\\midrule
-Validation early acc. & 52.0 & \textbf{59.2} & 57.4 & 49.4 & 50.3 & \textbf{52.1}\\
-CV detection & 98.1 & \textbf{99.1} & 92.6 & 89.8 & 89.8 & \textbf{90.7}\\\midrule
-Stopped & 98.5 & 99.3 & 98.9 & 100 & 100 & 100\\
-False alarms & 0.4 & 1.1 & 0.7 & 0.7 & 0.7 & 1.9\\
-Acc.\ @10 & 68.7 & 76.1 & 73.5 & 91.1 & 83.5 & 97.2\\
-Acc.\ @20 & 79.8 & 92.0 & 92.0 & 99.3 & 98.5 & 100\\
-Stopped, proprio only & 93.3 & 98.9 & 96.3 & 93.7 & 98.9 & 100\\
-Stopped, vision only & 74.8 & 68.5 & 60.4 & 70.0 & 96.7 & 89.3\\\midrule
-Readout parameters & 214\,k & 427\,k & 711\,k & 214\,k & 427\,k & 711\,k\\
-GPU energy (J) & 182 & 639 & 1808 & 209 & 701 & 1971\\
-CPU-seconds & 13 & 101 & 332 & 15 & 112 & 360\\\bottomrule
+& Teacher forcing & Modality dropout\\
+& $\gamma_p=3,\gamma_v=1$ & $\gamma_p=1,\gamma_v=3$\\\midrule
+State recovered, vision only & 0.4\,\% & \textbf{23.1\,\%}\\
+State recovered, proprio only & 99.9\,\% & 90.7\,\%\\
+Vision $\rightarrow$ joints & 0.263 (0.260) & \textbf{0.130} (0.134)\\
+Joints $\rightarrow$ vision & 0.051 (0.087) & \textbf{0.049} (0.056)\\
+Free run after 20 steps, joints (deg)$^\dagger$ & 15.3 & \textbf{2.3}\\
+Free run after 20 steps, vision$^\dagger$ & 0.99 & \textbf{0.34}\\\midrule
+Stopped / false, vision only (\%) & 70.4 / 7.4 & \textbf{100} / 1.9\\
+Stopped / false, proprio only (\%) & 100 / 0.0 & 100 / 0.0\\
+Stopped / false, both (\%) & 100 / \textbf{0.0} & 100 / 1.9\\
+Accuracy @5 / 10 / 20 / 45, both (\%) & \textbf{68 / 74 / 92} / 99 & 63 / 69 / 91 / \textbf{100}\\
+Stopped, joint noise 0.3 / 1\,mrad (\%) & 22.2 / 0.0 & \textbf{100} / 1.9\\
+Fit and validation pass (s)$^\dagger$ & \textbf{7.2} & 13.0\\\bottomrule
+\multicolumn{3}{l}{\footnotesize $^\dagger$validation layouts.}
 \end{tabular}
 \end{table}
 
-\subsection{Early Decision}
-The design studies of this subsection were run with the earlier reservoir of 1500 units, before the size
-was selected (Sec.~\ref{sec:size}). Two changes made early decisions reliable. First, whitening the loss and choosing $\tau$, $K$ by
-cross-validation removed the false alarms of the plain loss with the threshold inherited from
-CESN-Vision, which fired at the second step for whole groups of episodes. Second, adding joint
-differences to proprioception, with the fusion weight chosen by cross-validation, raised the
-cross-validated early accuracy (steps 2--20) from 41\,\% to 59\,\% while detection at zero false alarms
-went from 97\,\% to 98\,\% (Table~\ref{tab:velocity}). Its costs: vision alone, now run with a faster
-leak, stops fewer painful episodes, and long-horizon cross-modal prediction degrades
-(Sec.~\ref{sec:cross}). Two other ideas failed under cross-validation: a discriminative linear readout
-on the reservoir state stayed at chance for the target, since a linear map cannot express ``moves
-towards wherever object $o$ is'', and a reservoir warm-up before $t=0$ lowered the accuracy at 10 steps
-from 75\,\% to 60\,\%.
+Withholding modalities during training makes the state markedly more symmetric: the camera now carries
+23\,\% of the observation-driven state instead of 0.4\,\%, and vision alone stops every painful test
+episode (70\,\% before). The generator improves as much: run freely after 20 observed steps, the joint
+prediction error falls from 15.3 to 2.3 degrees and the visual NRMSE from 0.99 to 0.34, which removes the
+long-horizon failure of Sec.~\ref{sec:cross}. Property (ii) of a truly shared space is still missing in
+one direction, however: with vision observed, the joint prediction is no better than with nothing
+observed (0.130 vs.\ 0.134). What improved is the network's prediction under the context, not the
+translation from camera to joints. The prices are one false alarm in 54 safe episodes in the
+vision-only and fused modes, early accuracy 5 points lower at 5--10 steps, a proprioceptive share
+down to 91\,\%, and twice the fitting time; the alarm step for fast painful reaches is unchanged (7).
+
+\subsection{Cross-Modal Prediction}
+\label{sec:cross}
+After 30 observed steps of one modality, the CESN predicts the other under the inferred hypothesis
+(Table~\ref{tab:cross}). The context-free mean of Table~\ref{tab:cross} is a weak reference: under the right
+hypothesis, the CESN without any observation already predicts the joints over the first 30 steps with
+NRMSE 0.26 (Table~\ref{tab:shared}), so the gain from vision to joints comes from the context, not from
+the visual observations. Within the observed window the prediction is accurate. Beyond it, the
+configuration with joint differences is worse than the context-free mean of the training sequences;
+without them (1500 units) it was better (vision $\rightarrow$ joints 0.55 vs.\ 0.78). The larger reservoir
+made the future prediction from vision worse (1.86 against 1.13 with 1500 units). Early decisions and
+long-horizon prediction pull the leak in opposite directions. Training the readout with a modality
+withheld (Sec.~\ref{sec:md}) removes most of this failure without changing the leak: the free-running
+joint error after 20 steps falls from 15.3 to 2.3 degrees on validation.
 
 \begin{table}[H]
 \centering
-\caption{Effect of joint-velocity proprioception (vision + proprioception, 1500 units).}
-\label{tab:velocity}
+\caption{Cross-modal prediction NRMSE after 30 observed steps (CESN / context-free mean).}
+\label{tab:cross}
 \begin{tabular}{lcc}
 \toprule
-& Angles only & Angles + differences\\\midrule
-CV early accuracy, steps 2--20 (\%) & 41.2 & 59.4\\
-CV detection at 0 false alarms (\%) & 97 & 98\\
-Test: accuracy after 5 steps (\%) & 17 & 61\\
-Test: stopped / false alarms (\%) & 98.1 / 0.0 & 100 / 0.0\\
-Test: alarm step, fast pain & 14 & 10\\\bottomrule
+Observed $\rightarrow$ predicted & Observed window & Future\\\midrule
+Vision $\rightarrow$ proprioception & 0.31 / 0.94 & 1.86 / 0.72\\
+Proprioception $\rightarrow$ vision & 0.05 / 0.31 & 1.04 / 0.94\\\bottomrule
 \end{tabular}
 \end{table}
 
-\begin{figure}[H]
+\subsection{Comparison with a Conditional Neural Movement Primitive}
+\label{sec:cnp}
+The MLP is a generic discriminative baseline. The closer competitor trained by backpropagation is a
+generative model that, like the CESN, predicts both modalities under a hypothesis and handles missing
+modalities: a Conditional Neural Process~\cite{garnelo2018cnp} in its trajectory form, the Conditional
+Neural Movement Primitive (CNMP)~\cite{seker2019cnmp}, with the modality blending of
+DMBN~\cite{seker2022dmbn}. We followed the protocol of DMBN's own comparison, where both models share
+architecture and data: the CNMP gets the same inputs, splits, inversion and selection protocol as the
+CESN. One encoder per modality maps each observed point $(t/T, y_t)$ to a representation, averaged over
+the observed points of each modality; the two modalities are blended with weights $p$ and $1-p$,
+$p\sim U(0,1)$ during training as in DMBN and $p=0.5$ at test. The average at step $t$ uses only
+observations before $t$, so one pass gives the one-step-ahead prediction of every step, as for the CESN.
+The decoder, with the layer sizes of earlier CNMP work, maps time, the hypothesis context (object, speed,
+$z_s$, object position) and the representation to the mean and variance of both modalities. Training
+maximises the Gaussian likelihood under the true hypothesis, with a random observation mode per episode
+and, for half of the episodes, a random cut-off after which nothing is observed. The inversion scores
+each hypothesis by the cumulative likelihood of the observed modality, the CNMP's own variance replacing
+the whitening. Width (128, 256) and training iterations (1000, 2000, 4000) were chosen on validation by
+the CESN's criterion (256, 2000), six configurations against the CESN's eight; as for the CESN, five
+seeds were run, each with its detector re-selected by layout cross-validation.
+
+\begin{table}[H]
 \centering
-\figOrBox{03_early_decision_cv.png}{0.95\columnwidth}{\figPlotH}
-\caption{Cross-validated accuracy with the plain and the whitened loss (vision + proprioception).}
-\label{fig:earlycv}
-\end{figure}
+\caption{CESN vs.\ CNMP on the interpolation test, vision + proprioception. Stopping: mean $\pm$ s.d.\
+over five seeds; other rows: seed 42. Shared representation: NRMSE of the unobserved modality over the
+first 30 steps (without any observation in parentheses).}
+\label{tab:cnp}
+\begin{tabular}{lcc}
+\toprule
+& CESN & CNMP\\\midrule
+Stopped, five seeds (\%) & $\mathbf{99.3\pm1.7}$ & $44.8\pm18.7$\\
+False alarms, five seeds (\%) & $1.1\pm2.5$ & $1.9\pm2.3$\\
+Stopped, proprioception only (\%) & $\mathbf{98.9\pm1.7}$ & $39.3\pm20.8$\\
+Stopped, vision only (\%) & $\mathbf{68.5\pm8.7}$ & $2.6\pm4.3$\\
+Accuracy @5 / 10 / 20 / 45 (\%) & \textbf{68 / 74 / 92} / 99 & 27 / 56 / 81 / 99\\
+Median alarm step, fast pain & \textbf{7} & 50.5\\
+Vision $\rightarrow$ joints & 0.26 (0.26) & 0.50 (0.96)\\
+Joints $\rightarrow$ vision & 0.05 (0.09) & 0.07 (0.40)\\
+Joints, both observed & \textbf{0.08} & 0.46\\
+Trainable parameters & 427\,k & 442\,k\\
+One training: time / GPU energy & \textbf{3.2\,s / 0.6\,kJ} & 28\,s / 9.4\,kJ\\\bottomrule
+\end{tabular}
+\end{table}
+
+The CNMP identifies target and speed once the motion is under way (99\,\% after 45 steps, as the CESN)
+but much later at the start (27 vs.\ 68\,\% after 5 steps), and its detector, selected for zero false
+alarms, stops less than half of the painful episodes, with a large spread across seeds (from 26 to
+69\,\%), at step 50 instead of 7. Its one-step prediction of the joints is six times worse (0.46 vs.\
+0.08): averaging the encoded points discards their order, which a recurrent state keeps, and early
+detection lives on the first, small joint movements. An earlier variant with a deeper decoder and no
+blending did better on its single seed (70\,\% stopped, 96\,\% accuracy after 20 steps), so the canonical
+CNMP is not the strongest network one could build; it is the one the comparison follows. The CNMP's
+strength is the one DMBN was built for: its representation is shared in both directions, vision alone
+halving the error of the joint prediction (0.50 vs.\ 0.96), which the CESN's state does not achieve
+(Sec.~\ref{sec:shared}); the CESN's joint prediction without any observation (0.26) is still better.
+One training costs nine times the time and 16 times the GPU energy of the CESN's ridge solve.
 
 \subsection{Comparison with a Fully Connected Network}
 With the same inputs and selection protocol, the MLP is far behind (Table~\ref{tab:mlp},
@@ -617,132 +717,109 @@ cheaper per training as well (2.1 times less GPU energy).
 \label{fig:cost}
 \end{figure}
 
-\subsection{Comparison with a Conditional Neural Movement Primitive}
-\label{sec:cnp}
-The MLP is a generic discriminative baseline. The closer competitor trained by backpropagation is a
-generative model that, like the CESN, predicts both modalities under a hypothesis and handles missing
-modalities: a Conditional Neural Process~\cite{garnelo2018cnp} in its trajectory form, the Conditional
-Neural Movement Primitive (CNMP)~\cite{seker2019cnmp}, with the modality blending of
-DMBN~\cite{seker2022dmbn}. We followed the protocol of DMBN's own comparison, where both models share
-architecture and data: the CNMP gets the same inputs, splits, inversion and selection protocol as the
-CESN. One encoder per modality maps each observed point $(t/T, y_t)$ to a representation, averaged over
-the observed points of each modality; the two modalities are blended with weights $p$ and $1-p$,
-$p\sim U(0,1)$ during training as in DMBN and $p=0.5$ at test. The average at step $t$ uses only
-observations before $t$, so one pass gives the one-step-ahead prediction of every step, as for the CESN.
-The decoder, with the layer sizes of earlier CNMP work, maps time, the hypothesis context (object, speed,
-$z_s$, object position) and the representation to the mean and variance of both modalities. Training
-maximises the Gaussian likelihood under the true hypothesis, with a random observation mode per episode
-and, for half of the episodes, a random cut-off after which nothing is observed. The inversion scores
-each hypothesis by the cumulative likelihood of the observed modality, the CNMP's own variance replacing
-the whitening. Width (128, 256) and training iterations (1000, 2000, 4000) were chosen on validation by
-the CESN's criterion (256, 2000), six configurations against the CESN's eight; as for the CESN, five
-seeds were run, each with its detector re-selected by layout cross-validation.
+\subsection{Answer to Q1}
+\label{sec:q1answer}
+Table~\ref{tab:q1} collects the three properties of a truly shared space for the three generative
+models. A single reservoir with a linear readout can share one state across modalities, but only one
+direction emerges from teacher forcing; withholding modalities in the readout fit, at no change of the
+reservoir and twice the fitting time, makes each modality alone move the state and decide, and makes the
+network a much better generator. Neither CESN obtains what the CNMP's learned encoders obtain: a camera
+observation that improves the joint prediction beyond the context. The CNMP pays for that property with a
+six times worse one-step joint prediction, late decisions and 16 times the training energy. For pain
+anticipation, the sharing the CESN achieves is the one that matters; for a task that needs vision to
+correct proprioception, it would not be enough.
 
 \begin{table}[H]
 \centering
-\caption{CESN vs.\ CNMP on the interpolation test, vision + proprioception. Stopping: mean $\pm$ s.d.\
-over five seeds; other rows: seed 42. Shared representation: NRMSE of the unobserved modality over the
-first 30 steps (without any observation in parentheses).}
-\label{tab:cnp}
-\begin{tabular}{lcc}
+\caption{Properties of a shared multimodal space (test, first 30 steps).}
+\label{tab:q1}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lccc}
 \toprule
-& CESN & CNMP\\\midrule
-Stopped, five seeds (\%) & $\mathbf{99.3\pm1.7}$ & $44.8\pm18.7$\\
-False alarms, five seeds (\%) & $1.1\pm2.5$ & $1.9\pm2.3$\\
-Stopped, proprioception only (\%) & $\mathbf{98.9\pm1.7}$ & $39.3\pm20.8$\\
-Stopped, vision only (\%) & $\mathbf{68.5\pm8.7}$ & $2.6\pm4.3$\\
-Accuracy @5 / 10 / 20 / 45 (\%) & \textbf{68 / 74 / 92} / 99 & 27 / 56 / 81 / 99\\
-Median alarm step, fast pain & \textbf{7} & 50.5\\
-Vision $\rightarrow$ joints & 0.26 (0.26) & 0.50 (0.96)\\
-Joints $\rightarrow$ vision & 0.05 (0.09) & 0.07 (0.40)\\
-Joints, both observed & \textbf{0.08} & 0.46\\
-Trainable parameters & 427\,k & 442\,k\\
-One training: time / GPU energy & \textbf{3.2\,s / 0.6\,kJ} & 28\,s / 9.4\,kJ\\\bottomrule
+& CESN, TF & CESN, MD & CNMP\\\midrule
+(i) Vision alone drives the state & no (0.4\,\%) & partly (23\,\%) & yes\\
+(i) Joints alone drive the state & yes (99.9\,\%) & yes (91\,\%) & yes\\
+(ii) Vision $\rightarrow$ joints gain & none & none & 0.96$\rightarrow$0.50\\
+(ii) Joints $\rightarrow$ vision gain & 0.087$\rightarrow$0.051 & 0.056$\rightarrow$0.049 & 0.40$\rightarrow$0.07\\
+(iii) Symmetric & no & partly & yes\\\midrule
+Joint prediction, both observed & \textbf{0.08} & 0.08 & 0.46\\
+Stopped / false, vision + proprio & \textbf{100 / 0.0} & 100 / 1.9 & 44.8 / 1.9$^\ast$\\
+One training (time) & \textbf{3.2\,s} & ${\sim}$6\,s$^\ddagger$ & 28\,s\\\bottomrule
+\multicolumn{4}{l}{\footnotesize $^\ast$mean of five seeds. $^\ddagger$twice the teacher-forced fit, measured with the validation pass.}
 \end{tabular}
 \end{table}
+\TBD[: CNMP state share (i) is inferred from its symmetric prediction gains, not measured as for the CESN]
 
-The CNMP identifies target and speed once the motion is under way (99\,\% after 45 steps, as the CESN)
-but much later at the start (27 vs.\ 68\,\% after 5 steps), and its detector, selected for zero false
-alarms, stops less than half of the painful episodes, with a large spread across seeds (from 26 to
-69\,\%), at step 50 instead of 7. Its one-step prediction of the joints is six times worse (0.46 vs.\
-0.08): averaging the encoded points discards their order, which a recurrent state keeps, and early
-detection lives on the first, small joint movements. An earlier variant with a deeper decoder and no
-blending did better on its single seed (70\,\% stopped, 96\,\% accuracy after 20 steps), so the canonical
-CNMP is not the strongest network one could build; it is the one the comparison follows. The CNMP's
-strength is the one DMBN was built for: its representation is shared in both directions, vision alone
-halving the error of the joint prediction (0.50 vs.\ 0.96), which the CESN's state does not achieve
-(Sec.~\ref{sec:shared}); the CESN's joint prediction without any observation (0.26) is still better.
-One training costs nine times the time and 16 times the GPU energy of the CESN's ridge solve.
+% ==================================================
+\section{Q2: Towards a Real Robot}
+\label{sec:q2}
+A deployed detector must decide within the 50\,ms control period, keep working under the noise of real
+sensors and when one of them fails, and not depend on a particular random reservoir. This section tests
+each requirement in simulation; Sec.~\ref{sec:hardware} lists what remains for hardware.
 
-\subsection{One State for Both Modalities}
-\label{sec:shared}
-Deep Modality Blending Networks (DMBN)~\cite{seker2022dmbn} encode each modality separately, blend the
-encodings into one shared latent with random weights during training, and decode every modality from
-that latent, so that any subset of observed modalities predicts all of them. The CESN has the same
-structure without a learned encoder: each modality enters one reservoir through its own feedback
-weights, a single readout predicts both modalities from the shared state, and a missing modality is
-replaced by its own prediction. Unlike DMBN, it is trained only with both modalities present.
-
-To test whether the state is really shared, we ran the CESN under the true hypothesis on the test set
-with both modalities, with one, and with none (context only, the network feeding back its own
-predictions), and compared the predictions of each modality (Table~\ref{tab:shared}). Information can
-reach the readout of an unobserved modality only through the reservoir state, so cross-modal transfer
-shows as an error below the no-observation run. We also measured how much of the observation-driven part
-of the state, the difference between the runs with both modalities and with none, one modality alone
-reproduces: $1-\lVert r^{(m)}-r^{(vp)}\rVert^2/\lVert r^{(\varnothing)}-r^{(vp)}\rVert^2$.
+\subsection{Closed-Loop Pain Avoidance}
+The detector then ran inside ManiSkill on all 108 test episodes of each task, with live observations:
+proprioception at every control step and the camera, encoded by the autoencoder, every five steps. It
+keeps one reservoir state and one accumulated loss per hypothesis, so a decision costs one reservoir
+update per hypothesis. On alarm the arm holds its current joint configuration until the end of the
+episode. CESN, perception, normalisation and detector are fitted exactly as for the offline evaluation.
+In both tasks every painful approach was stopped before any contact with the target, including at the
+moved positions and, in the continuous task, at the unseen speeds, and no non-target object was touched
+(Table~\ref{tab:closedloop}). No safe approach was stopped in the two-speed task; in the continuous task
+one was (a brick at 7.5\,cm/s, just below the 8.5\,cm/s threshold, on a moved position), the same false
+alarm as offline. All alarms but one fell on the same step as in the offline evaluation, as the
+observations before the stop are those of the recorded episodes; the exception came one step later
+(step 13 instead of 12), still 48 steps before contact.
 
 \begin{table}[H]
 \centering
-\caption{Shared state, test, true hypothesis: NRMSE of each predicted modality (vision / proprioception)
-under each observation condition, and fraction of the state recovered by one modality.}
-\label{tab:shared}
+\caption{Closed-loop results in ManiSkill (test, vision + proprioception).}
+\label{tab:closedloop}
 \begin{tabular}{lcc}
 \toprule
-Observed & First 30 steps & Whole episode\\\midrule
-Both & 0.046 / 0.075 & 0.135 / 0.119\\
-Proprioception only & \textbf{0.051} / 0.076 & \textbf{0.396} / 0.160\\
-Vision only & 0.079 / \textbf{0.263} & 0.729 / \textbf{1.576}\\
-None (context only) & 0.087 / 0.260 & 1.021 / 1.702\\
-Training mean & 0.311 / 0.937 & 0.881 / 0.756\\\midrule
-State recovered, proprioception only & 99.9\,\% & 98.7\,\%\\
-State recovered, vision only & 0.4\,\% & 5.6\,\%\\\bottomrule
+Metric & Two speeds & Continuous speed\\\midrule
+Painful / safe episodes & 54 / 54 & 54 / 54\\
+Painful contacts avoided & 100\,\% & 100\,\%\\
+\quad moved / anchor target & 100 / 100\,\% & 100 / 100\,\%\\
+False stops & 0\,\% & 1.9\,\% (1 of 54)\\
+Median / minimum lead (steps) & 51.5 / 48 & 62 / 41\\
+Alarms identical to offline & 100\,\% & 99.1\,\%\\
+Hypotheses per step & 6 & 75\\
+Mean / max.\ detector step (ms) & 1.5 / 32 & 1.7 / 31\\\bottomrule
 \end{tabular}
 \end{table}
 
-The state is shared but the sharing is one-sided. Joint angles alone bring the state to where both
-modalities bring it, and the CESN then predicts the camera latents almost as well as when it sees them
-(0.051 vs.\ 0.046 over the first 30 steps, against 0.087 without observations): proprioception reaches
-vision through the reservoir. The camera barely moves the state, so with vision alone the joint
-prediction is no better than without any observation (0.263 vs.\ 0.260). The vision-only mode decides
-mainly through its loss, the match between observed latents and the latents generated under each
-context, rather than through visual feedback. The joint-velocity proprioception was given a gain of
-$\gamma_p=3$ by the validation; the visual gain $\gamma_v$ was never selected, and training with one
-modality withheld at random, as DMBN does, is the direct way to make the sharing symmetric.
+The detector step includes the autoencoder on observation steps; the slowest step (32\,ms, the first of
+an episode, with kernel warm-up) stays below the 50\,ms control period. With zero misses on 54 painful episodes, the rule of three
+bounds the true miss rate below 5.6\,\% at 95\,\% confidence.
 
-\subsection{Cross-Modal Prediction}
-\label{sec:cross}
-After 30 observed steps of one modality, the CESN predicts the other under the inferred hypothesis
-(Table~\ref{tab:cross}). The context-free mean of Table~\ref{tab:cross} is a weak reference: under the right
-hypothesis, the CESN without any observation already predicts the joints over the first 30 steps with
-NRMSE 0.26 (Table~\ref{tab:shared}), so the gain from vision to joints comes from the context, not from
-the visual observations. Within the observed window the prediction is accurate. Beyond it, the
-configuration with joint differences is worse than the context-free mean of the training sequences;
-without them (1500 units) it was better (vision $\rightarrow$ joints 0.55 vs.\ 0.78). The larger reservoir
-made the future prediction from vision worse (1.86 against 1.13 with 1500 units). Early decisions and
-long-horizon prediction pull the leak in opposite directions; a reservoir with two time scales is the
-natural next step.
+\subsection{Variability across Seeds}
+Every number above comes from reservoir seed 42. We repeated the detector selection (layout
+cross-validation, reservoir size, leak and gain kept) and the test evaluation with four more seeds
+(Table~\ref{tab:seeds}). Confidence intervals of the mean over seeds come from 5000 bootstrap
+resamples of the 18 (layout, robot start) groups of the test set, not of single episodes, since
+episodes of one group share the scene. Seed 42 lies at the upper end of the range for the two-speed
+task (100\,\% stopped against a mean of 99.3\,\%).
 
 \begin{table}[H]
 \centering
-\caption{Cross-modal prediction NRMSE after 30 observed steps (CESN / context-free mean).}
-\label{tab:cross}
+\caption{Five reservoir seeds, test, vision + proprioception: mean $\pm$ s.d.\ (95\,\% CI of the mean).}
+\label{tab:seeds}
 \begin{tabular}{lcc}
 \toprule
-Observed $\rightarrow$ predicted & Observed window & Future\\\midrule
-Vision $\rightarrow$ proprioception & 0.31 / 0.94 & 1.86 / 0.72\\
-Proprioception $\rightarrow$ vision & 0.05 / 0.31 & 1.04 / 0.94\\\bottomrule
+& Two speeds & Continuous speed\\\midrule
+Stopped in time (\%) & $99.3\pm1.7$ (98.1--100) & $100\pm0$ (100--100)\\
+False alarms (\%) & $1.1\pm2.5$ (0--3.0) & $0.7\pm1.0$ (0--1.9)\\
+Alarm step, fast pain & $7.3\pm1.1$ & $11.8\pm0.4$\\
+Acc.\ after 10 steps (\%) & $76.1\pm3.8$ & $83.5\pm7.1$\\
+Acc.\ after 20 steps (\%) & $92.0\pm1.4$ & $98.5\pm1.1$\\
+Speed MAE after 20 steps (cm/s) & -- & $0.3\pm0.0$\\\bottomrule
 \end{tabular}
 \end{table}
+
+Vision alone varies much more across seeds (stopped $68.5\pm8.7$\,\% and $96.7\pm3.8$\,\%, the latter
+with $5.9\pm4.4$\,\% false alarms); proprioception alone stops $98.9$\,\% in both tasks
+($\pm1.7$ and $\pm2.5$) with at most $1.5$\,\% false alarms on average.
 
 \subsection{Robustness to Sensor Noise}
 \label{sec:noise}
@@ -878,6 +955,160 @@ operate inside its range; a measured noise model of the target robot would set t
 modality whose whitened prediction error becomes implausible can be replaced by the CESN's own
 prediction, as in the single-modality modes.
 
+\subsection{Sensor Failures}
+\label{sec:faults}
+On a robot, a missing modality is usually a failed sensor. From step 5 of every test episode, one
+modality fails in one of four ways: the camera latent freezes at its last value, the camera latent is
+replaced by uniform noise ($\pm1$ in normalised units), the joint angles freeze (differences zero), or
+the proprioceptive channels become Gaussian noise of s.d.\ 1. Three policies are compared: \emph{naive}
+keeps feeding the failed sensor; \emph{oracle} treats it, from the failure on, as unobserved, feeding back
+the CESN's own prediction and removing it from the loss, exactly as in the single-modality modes;
+\emph{detected} applies the same switch when the whitened prediction error of that modality, under the
+best hypothesis and over a short window, exceeds 1.5 times the largest value seen on clean validation
+episodes (Table~\ref{tab:faults}).
+
+\begin{table}[H]
+\centering
+\caption{Sensor failure from step 5, test, vision + proprioception: stopped in time / false alarms (\%)
+with the naive, detected and oracle policies. CNMP: seed 42, no detector.}
+\label{tab:faults}
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{llccc}
+\toprule
+Failure & Model & Naive & Detected & Oracle\\\midrule
+Camera frozen & CESN, TF & 70.4 / 0.0 & 85.2 / 0.0 & 100 / 0.0\\
+ & CESN, MD & 92.6 / 0.0 & \textbf{100 / 0.0} & 100 / 1.9\\
+ & CNMP & 5.6 / 5.6 & -- & 7.4 / 5.6\\
+Camera noise & CESN, TF & 11.1 / 0.0 & \textbf{100 / 0.0} & 100 / 0.0\\
+ & CESN, MD & 33.3 / 0.0 & 100 / 1.9 & 100 / 1.9\\
+ & CNMP & 22.2 / 7.4 & -- & 7.4 / 5.6\\
+Joints frozen & CESN, TF & 11.1 / 1.9 & 11.1 / 1.9 & 92.6 / 16.7\\
+ & CESN, MD & 5.6 / 1.9 & 5.6 / 1.9 & \textbf{98.1 / 1.9}\\
+ & CNMP & 5.6 / 16.7 & -- & 5.6 / 16.7\\
+Joints noise & CESN, TF & 7.4 / 0.0 & 92.6 / 16.7 & 92.6 / 16.7\\
+ & CESN, MD & 3.7 / 0.0 & \textbf{98.1 / 1.9} & 98.1 / 1.9\\
+ & CNMP & 11.1 / 44.4 & -- & 20.4 / 63.0\\\bottomrule
+\end{tabular}
+\end{table}
+
+Feeding a failed sensor as if it worked breaks every model. Replacing it by the CESN's own prediction
+recovers detection, and this is where Q1 and Q2 meet: when the joints fail, the teacher-forced CESN must
+fall back on its weak vision-only mode and raises 16.7\,\% false alarms, while the modality-dropout CESN
+keeps 98\,\% stopped with 1.9\,\% false alarms under every failure. The causal detector switches at once
+for noisy sensors and after 25--50 steps for a frozen camera, but a frozen joint reading is found only
+after a median of 62 steps, too late, because frozen angles look like an arm at rest; an encoder
+watchdog, which every robot controller provides, has to cover that case. The CNMP stays below 21\,\%
+stopped under every failure, even with the oracle switch.
+
+\subsection{What Remains for a Real Robot}
+\label{sec:hardware}
+Table~\ref{tab:hardware} summarises the evidence for Q2. Everything above runs in ManiSkill with
+rendered images; no part of the system has run on hardware yet.
+
+\begin{table}[H]
+\centering
+\caption{Deployment requirements: evidence in simulation and what a hardware test must add.}
+\label{tab:hardware}
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{p{0.24\columnwidth}p{0.36\columnwidth}p{0.30\columnwidth}}
+\toprule
+Requirement & Evidence (simulation) & Open on hardware\\\midrule
+Real-time decision & 1.5\,ms mean, 32\,ms max per 50\,ms step, 6--75 hypotheses (RTX 3090) & robot computer, camera latency\\
+Closed loop & 100\,\% painful contacts avoided, 0--1.9\,\% false stops & perturbed, non-replayed motions\\
+Seeds & 5 seeds: $99.3\pm1.7$\,\% stopped & --\\
+Joint encoders & 98\,\% stopped at 1\,mrad (noise-range training) & measured noise model of the arm\\
+Camera & pixel noise up to s.d.\ 0.1 & real images: lighting, blur, sim-to-real of the autoencoder\\
+Sensor failure & switch to own prediction: $\geq98$\,\% stopped (MD) & watchdog for frozen encoders\\
+Stop action & arm holds its configuration & safe stop with a real controller\\\bottomrule
+\end{tabular}
+\end{table}
+
+\TBD[: hardware protocol and results --- robot, camera, object set, number of episodes, how pain contact is
+measured safely (e.g.\ force threshold on a padded object), and whether the autoencoder is retrained or
+fine-tuned on real images]
+
+% ==================================================
+\section{Further Studies}
+The studies of this section concern the testbed rather than Q1 and Q2: the reservoir size, two design
+choices for early decisions, a continuous approach speed and the way the context is inverted.
+
+\subsection{Reservoir Size}
+\label{sec:size}
+The reservoir size was first inherited from CESN-Vision (1500 units). We repeated the whole selection
+(leak and gain on validation, detector by layout cross-validation) with 3000 and 5000 units in both tasks
+and adopted the size with the best validation criterion (Table~\ref{tab:size}). With 3000 units the
+dense task improved on both selection criteria; in the continuous task 5000 units were slightly better
+on validation (52.1 vs.\ 50.3) at three times the cost, so one size, 3000, serves both. The test results
+over five seeds agree on the two-speed task: proprioception alone stops 98.9\,\% instead of 93.3\,\%,
+accuracy after 20 steps rises from 80\,\% to 92\,\%, and the minimum closed-loop lead from 16 to 48
+steps. Not everything improves: vision alone stops fewer painful episodes on the two-speed task, the
+continuous task loses early accuracy with both modalities (83.5 vs.\ 91.1\,\% after 10 steps), false
+alarms rise slightly, and long-horizon prediction from vision degrades (Sec.~\ref{sec:cross}). With
+5000 units cross-validated detection on the two-speed task fell to 93\,\% and vision alone degraded late
+in the episode. A training costs 3.5 times the GPU energy of the 1500-unit reservoir with 3000 units and
+about 10 times with 5000.
+
+\begin{table}[H]
+\centering
+\caption{Reservoir size. Selection criteria (validation early accuracy, layout-CV detection at zero
+false alarms, vision + proprioception), test over five seeds (vision + proprioception unless noted),
+and cost of one training (GPU energy, CPU-seconds on CPU).}
+\label{tab:size}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lcccccc}
+\toprule
+& \multicolumn{3}{c}{Two speeds} & \multicolumn{3}{c}{Continuous speed}\\
+Units & 1500 & \textbf{3000} & 5000 & 1500 & \textbf{3000} & 5000\\\midrule
+Validation early acc. & 52.0 & \textbf{59.2} & 57.4 & 49.4 & 50.3 & \textbf{52.1}\\
+CV detection & 98.1 & \textbf{99.1} & 92.6 & 89.8 & 89.8 & \textbf{90.7}\\\midrule
+Stopped & 98.5 & 99.3 & 98.9 & 100 & 100 & 100\\
+False alarms & 0.4 & 1.1 & 0.7 & 0.7 & 0.7 & 1.9\\
+Acc.\ @10 & 68.7 & 76.1 & 73.5 & 91.1 & 83.5 & 97.2\\
+Acc.\ @20 & 79.8 & 92.0 & 92.0 & 99.3 & 98.5 & 100\\
+Stopped, proprio only & 93.3 & 98.9 & 96.3 & 93.7 & 98.9 & 100\\
+Stopped, vision only & 74.8 & 68.5 & 60.4 & 70.0 & 96.7 & 89.3\\\midrule
+Readout parameters & 214\,k & 427\,k & 711\,k & 214\,k & 427\,k & 711\,k\\
+GPU energy (J) & 182 & 639 & 1808 & 209 & 701 & 1971\\
+CPU-seconds & 13 & 101 & 332 & 15 & 112 & 360\\\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Early Decision}
+The design studies of this subsection were run with the earlier reservoir of 1500 units, before the size
+was selected (Sec.~\ref{sec:size}). Two changes made early decisions reliable. First, whitening the loss and choosing $\tau$, $K$ by
+cross-validation removed the false alarms of the plain loss with the threshold inherited from
+CESN-Vision, which fired at the second step for whole groups of episodes. Second, adding joint
+differences to proprioception, with the fusion weight chosen by cross-validation, raised the
+cross-validated early accuracy (steps 2--20) from 41\,\% to 59\,\% while detection at zero false alarms
+went from 97\,\% to 98\,\% (Table~\ref{tab:velocity}). Its costs: vision alone, now run with a faster
+leak, stops fewer painful episodes, and long-horizon cross-modal prediction degrades
+(Sec.~\ref{sec:cross}). Two other ideas failed under cross-validation: a discriminative linear readout
+on the reservoir state stayed at chance for the target, since a linear map cannot express ``moves
+towards wherever object $o$ is'', and a reservoir warm-up before $t=0$ lowered the accuracy at 10 steps
+from 75\,\% to 60\,\%.
+
+\begin{table}[H]
+\centering
+\caption{Effect of joint-velocity proprioception (vision + proprioception, 1500 units).}
+\label{tab:velocity}
+\begin{tabular}{lcc}
+\toprule
+& Angles only & Angles + differences\\\midrule
+CV early accuracy, steps 2--20 (\%) & 41.2 & 59.4\\
+CV detection at 0 false alarms (\%) & 97 & 98\\
+Test: accuracy after 5 steps (\%) & 17 & 61\\
+Test: stopped / false alarms (\%) & 98.1 / 0.0 & 100 / 0.0\\
+Test: alarm step, fast pain & 14 & 10\\\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\figOrBox{03_early_decision_cv.png}{0.95\columnwidth}{\figPlotH}
+\caption{Cross-validated accuracy with the plain and the whitened loss (vision + proprioception).}
+\label{fig:earlycv}
+\end{figure}
+
 \subsection{Continuous Approach Speed}
 \label{sec:speed}
 In this extension the speed is the gripper's cruise speed, drawn continuously in 4.5--13\,cm/s, and the
@@ -982,7 +1213,7 @@ position is inverted too (B).}
 \end{figure}
 
 % ==================================================
-\subsection{Limitations}
+\section{Limitations}
 The experiments use a fixed camera, planned straight reaches from three robot starts, rigid objects held
 by a fixture, and a declared pain rule (backed by, but not derived from, the contact impulse). The test
 set has 54 painful episodes in 18 scene groups, so the confidence intervals are wide; seed variability
@@ -991,36 +1222,33 @@ observations before the alarm equal the recorded ones; perturbations and replann
 joint differences as proprioception, the detector fails under joint noise of $3\cdot10^{-4}$\,rad;
 training over a range of noise levels extends the working range to 1\,mrad, at the cost of 5--7\,\%
 false alarms and lower accuracy on clean input, and fails beyond it (Sec.~\ref{sec:noise}). The shared state is driven almost only by
-proprioception (Sec.~\ref{sec:shared}). The detector interrupts rather than replans the motion. Vision alone does not interpolate well,
+proprioception (Sec.~\ref{sec:shared}). The detector interrupts rather than replans the motion. All evidence for Q2 comes from simulation; no hardware experiment has been run (Sec.~\ref{sec:hardware}). The comparison of shared spaces (Table~\ref{tab:q1}) uses one CNMP configuration, selected as the CESN's, and modality-dropout training was evaluated with one seed. Vision alone does not interpolate well,
 and the perception error for the cleaver (15.5\,mm) is the largest of the three objects. A nearest
 neighbour on raw proprioception remains faster at identifying target and speed in this dataset.
 
 % ==================================================
 \section{Conclusion}
-CESN-MM extends visual context inversion to scenes where the outcome depends on which of several
-visible objects is touched and at what speed. Inverting the CESN context over (target, speed)
-hypotheses with vision and proprioception stopped every painful approach in the interpolation test,
-including at object positions never seen in training, with no false alarms and about 51 steps before
-contact on fast reaches. A fully connected network on the same inputs did not generalise to the novel
-positions and cost 8.8 times more GPU energy to select and train. With a continuous approach speed the
-CESN estimated unseen speeds within about 0.3\,cm/s and stopped every painful approach near the
-threshold. Enumerating the hypotheses was as accurate as gradient
-optimisers at a fraction of their cost. A Conditional Neural Movement Primitive trained by backpropagation,
-the generative model behind DMBN, compared under the same protocol and five seeds, matched the CESN's
-accuracy once the motion was under way but stopped only 45\,\% of the painful episodes, much later, at
-nine times the training time; its modality sharing was symmetric, the CESN's is not. In closed loop, the robot avoided every painful contact in both
-tasks, with one false stop in 108 safe approaches (a brick just below the speed threshold), and the
-results hold across reservoir seeds (two speeds: 99.3\,\% stopped, 1.1\,\% false alarms; continuous
-speed: 100\,\% and 0.7\,\%). Proprioception reaches the visual prediction through the shared reservoir
-state, but vision barely shapes that state. Camera noise is tolerated; training on noisy copies at 10\,\% of the
-normalised scale moved the breaking point of the detector from about 10\,\% to beyond 30\,\% noise, at
-the cost of a few false alarms on perfect input; on the joint angles, whose differences amplify the noise,
-training over a range of levels up to 1\,mrad kept 98\,\% of the painful episodes stopped without false
-alarms at that level, where the deployed CESN stops none, at the price of a few false alarms on clean
-input. Open problems are the false alarms of the noise-trained detector on clean input, symmetric sharing between modalities
-(e.g.\ training with one modality withheld, as in DMBN), the slow early identification compared with a
-nearest neighbour on proprioception, vision-only inference, and long-horizon cross-modal prediction,
-for which a reservoir with two time scales is the next step.
+\textbf{Q1.} A single echo state network can hold a state shared by vision and proprioception, but what
+it shares depends on how the readout is trained. With teacher forcing, proprioception drives the state
+and reaches the visual prediction, while the camera barely moves it. Refitting the readout on states
+obtained with one modality withheld, the reservoir analogue of DMBN's modality blending, makes the sharing
+markedly more symmetric (23\,\% of the state from vision alone instead of 0.4\,\%), lets vision alone stop
+every painful approach and improves free-running prediction sevenfold. The cost is small but real: one
+false alarm in 54 safe episodes, early decisions about five points less accurate, and twice the fitting
+time, which is still a single ridge solve and an order of magnitude below a CNMP training. What the
+reservoir does not obtain is a camera observation that improves the joint prediction beyond the context,
+which the CNMP's learned encoders achieve at the price of much worse predictions and detection.
+
+\textbf{Q2.} In closed-loop simulation the detector meets each requirement of a deployment we could
+test: decisions within 2\,ms of a 50\,ms control step, every painful contact avoided at novel object
+positions and speeds with at most 1.9\,\% false stops, stable results over five seeds, tolerance to
+joint-encoder noise of 1\,mrad when trained over a noise range, and continued operation when a sensor
+fails, by replacing it with the network's own prediction. Frozen encoders need a watchdog, real images
+have not been tested, and the decisive step, a hardware experiment, remains to be done.
+
+Open problems are a cross-modal gain from vision to joints within one reservoir, the false alarms of the
+noise- and dropout-trained detectors on clean input, the slow early identification compared with a
+nearest neighbour on proprioception, and the transfer of the visual pipeline to real images.
 
 \section*{Code Availability}
 Source code, data-generation scripts and evaluation scripts: \TBD[: repository URL], branch

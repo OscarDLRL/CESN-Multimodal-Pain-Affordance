@@ -15,7 +15,7 @@ import numpy as np
 
 from CLEAVER_MM import config as cfg
 
-EYE, TARGET, FOV = np.array([0.60, -0.70, 0.60]), np.array([0.0, 0.0, 0.12]), 1.0  # Data_makers camera
+EYE, TARGET, FOV = np.array(cfg.CAMERA_EYE), np.array(cfg.CAMERA_TARGET), 1.0  # Data_makers camera (per task)
 # half extents (x, y) and height of each object on the table (cleaver blade along world Y, handle +Y)
 BOXES = {"cleaver": ((0.012, -0.09, 0.09), 0.09),  # blade only (the handle is a poor template)
          "cleaver_full": ((0.012, -0.09, 0.21), 0.09), "brick": ((0.040, -0.059, 0.059), 0.078),

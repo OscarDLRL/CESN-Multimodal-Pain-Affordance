@@ -1,0 +1,49 @@
+{
+  "perception_mm": {
+    "own_fit": {
+      "cleaver": 0.0,
+      "brick": 0.0,
+      "rubiks_cube": 0.0
+    },
+    "mir_fit": {
+      "cleaver": 0.0,
+      "brick": 0.0,
+      "rubiks_cube": 0.0
+    },
+    "own_test": {
+      "cleaver": 0.0,
+      "brick": 0.0,
+      "rubiks_cube": 0.0
+    },
+    "mir_test": {
+      "cleaver": 0.0,
+      "brick": 0.0,
+      "rubiks_cube": 0.0
+    }
+  },
+  "latent_shift": {
+    "dynamic_nrmse": 1.2646362781524658,
+    "dynamic_own_spread": 0.9312775135040283,
+    "static_relative_change": 1.0199666023254395
+  },
+  "selection": {
+    "leak": 0.15,
+    "gain_p": 3.0,
+    "gain_v": 1.0
+  },
+  "detector": {
+    "vision": {
+      "tau": 0.1,
+      "k": 2
+    },
+    "proprio": {
+      "tau": 0.3,
+      "k": 2
+    },
+    "vision+proprio": {
+      "tau": 0.1,
+      "k": 2
+    }
+  },
+  "pred_from": 30
+}

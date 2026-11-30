@@ -1,0 +1,40 @@
+[
+  {
+    "ae": "v6_dense",
+    "observed": "own robot",
+    "constant_mean_nrmse": 0.8417057394981384,
+    "linear_readout_nrmse": 0.18150660395622253,
+    "linear_readout_mirror_success_pct": 100.0,
+    "linear_readout_target_success_pct": 100.0
+  },
+  {
+    "ae": "v6_dense",
+    "observed": "other robot",
+    "constant_mean_nrmse": 0.8417057394981384,
+    "linear_readout_nrmse": 1.2948570251464844,
+    "linear_readout_mirror_success_pct": 27.77777777777778,
+    "linear_readout_target_success_pct": 59.25925925925926
+  },
+  {
+    "ae": "shared_dense_a1.0",
+    "observed": "own robot",
+    "constant_mean_nrmse": 0.8417057394981384,
+    "linear_readout_nrmse": 0.16360388696193695,
+    "linear_readout_mirror_success_pct": 100.0,
+    "linear_readout_target_success_pct": 100.0,
+    "joint_decoder_nrmse": 0.13805893063545227,
+    "joint_decoder_mirror_success_pct": 100.0,
+    "joint_decoder_target_success_pct": 100.0
+  },
+  {
+    "ae": "shared_dense_a1.0",
+    "observed": "other robot",
+    "constant_mean_nrmse": 0.8417057394981384,
+    "linear_readout_nrmse": 1.9270042181015015,
+    "linear_readout_mirror_success_pct": 21.296296296296298,
+    "linear_readout_target_success_pct": 46.2962962962963,
+    "joint_decoder_nrmse": 1.0972442626953125,
+    "joint_decoder_mirror_success_pct": 40.74074074074074,
+    "joint_decoder_target_success_pct": 66.66666666666667
+  }
+]

@@ -1,0 +1,40 @@
+[
+  {
+    "ae": "v6_dense_ego_s1",
+    "observed": "own robot",
+    "constant_mean_nrmse": 0.8417057394981384,
+    "linear_readout_nrmse": 0.24478277564048767,
+    "linear_readout_mirror_success_pct": 100.0,
+    "linear_readout_target_success_pct": 100.0
+  },
+  {
+    "ae": "v6_dense_ego_s1",
+    "observed": "other robot opposite",
+    "constant_mean_nrmse": 0.8417057394981384,
+    "linear_readout_nrmse": 1.0980476140975952,
+    "linear_readout_mirror_success_pct": 26.85185185185185,
+    "linear_readout_target_success_pct": 52.77777777777778
+  },
+  {
+    "ae": "shared_dense_ego_a1.0_s1",
+    "observed": "own robot",
+    "constant_mean_nrmse": 0.8417057394981384,
+    "linear_readout_nrmse": 0.17473402619361877,
+    "linear_readout_mirror_success_pct": 100.0,
+    "linear_readout_target_success_pct": 100.0,
+    "joint_decoder_nrmse": 0.1306883543729782,
+    "joint_decoder_mirror_success_pct": 100.0,
+    "joint_decoder_target_success_pct": 100.0
+  },
+  {
+    "ae": "shared_dense_ego_a1.0_s1",
+    "observed": "other robot opposite",
+    "constant_mean_nrmse": 0.8417057394981384,
+    "linear_readout_nrmse": 1.1052583456039429,
+    "linear_readout_mirror_success_pct": 17.59259259259259,
+    "linear_readout_target_success_pct": 35.18518518518518,
+    "joint_decoder_nrmse": 1.044832706451416,
+    "joint_decoder_mirror_success_pct": 25.0,
+    "joint_decoder_target_success_pct": 51.851851851851855
+  }
+]

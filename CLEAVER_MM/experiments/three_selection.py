@@ -26,8 +26,11 @@ LATE = [30, 60, 120]
 
 
 def perceived(d, perc, info, device, path=cfg.RGB):
-    with h5py.File(path, "r") as f:
-        xy = np.stack([perc(f[k]["rgb"][cfg.REFERENCE_FRAME])[0] for k in d["keys"]])
+    if cfg.TRUE_XY:  # simulator object positions (see config.TRUE_XY)
+        xy = np.asarray(d["objects_xy"], np.float64)
+    else:
+        with h5py.File(path, "r") as f:
+            xy = np.stack([perc(f[k]["rgb"][cfg.REFERENCE_FRAME])[0] for k in d["keys"]])
     xyn = torch.as_tensor(2 * (xy - info["lo"]) / (info["hi"] - info["lo"]) - 1, dtype=torch.float32, device=device)
     return xy, xyn
 

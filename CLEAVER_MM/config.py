@@ -16,8 +16,14 @@ OUT = BASE / "outputs"
 import os
 
 TASK = os.environ.get("CLEAVER_MM_TASK", "three")
-assert TASK in ("speed", "dense", "three", "single"), TASK
+assert TASK in ("speed", "dense", "dense_ego", "dense_center", "three", "single"), TASK
+# Dataset camera (used by perception_three to project object boxes). dense_ego: DMBN-like egocentric view
+# (Data_makers/build_mirror_agent.py --camera ego); every other task: the original side camera.
+CAMERA_EYE, CAMERA_TARGET = (0.60, -0.70, 0.60), (0.0, 0.0, 0.12)
 TEST_RGB = None  # separate test dataset (dense / speed tasks)
+# CLEAVER_MM_TRUE_XY=1: object XY from the simulator instead of static perception (egocentric-camera study,
+# where the observer's own arm occludes the objects in the reference image). Off by default.
+TRUE_XY = os.environ.get("CLEAVER_MM_TRUE_XY", "0") == "1"
 NUM_FRAMES = 223
 DECISION_HORIZON = 150  # online decisions are made on steps 1..DECISION_HORIZON
 # Continuous speed (task "speed"): speed context = one scalar (cruise speed normalised to [-1, 1] over
@@ -50,6 +56,24 @@ elif TASK == "dense":
     SPLIT_FILE = BASE / "split_dense.json"
     AE_RUN = "v6_dense"
     MM_OUT = OUT / "final" / "multimodal_dense"
+elif TASK == "dense_ego":
+    # same episodes as dense, re-rendered kinematically from the observer robot's point of view
+    RGB = ROOT / "datasets" / "ego" / "self" / "dense.h5"
+    TEST_RGB = ROOT / "datasets" / "ego" / "self" / "interp.h5"
+    ITEMS = ("cleaver", "brick", "rubiks_cube")
+    SPLIT_FILE = BASE / "split_dense.json"
+    AE_RUN = "v6_dense_ego"
+    MM_OUT = OUT / "final" / "multimodal_dense_ego"
+    CAMERA_EYE, CAMERA_TARGET = (-0.32, -0.02, 0.82), (0.06, -0.05, 0.03)
+elif TASK == "dense_center":
+    # same episodes as dense, re-rendered from a side camera centred between the observer and a robot opposite
+    RGB = ROOT / "datasets" / "ego" / "center_self" / "dense.h5"
+    TEST_RGB = ROOT / "datasets" / "ego" / "center_self" / "interp.h5"
+    ITEMS = ("cleaver", "brick", "rubiks_cube")
+    SPLIT_FILE = BASE / "split_dense.json"
+    AE_RUN = "v6_dense_center"
+    MM_OUT = OUT / "final" / "multimodal_dense_center"
+    CAMERA_EYE, CAMERA_TARGET = (0.0, -1.25, 0.85), (0.0, 0.0, 0.15)
 elif TASK == "three":
     RGB = ROOT / "datasets" / "three_object_touch_162" / "three_object_touch.h5"
     ITEMS = ("cleaver", "brick", "rubiks_cube")  # brick = YCB foam brick x1.5
@@ -70,7 +94,7 @@ if PROPRIO_VEL:
 # (multimodal_<task>_vel_n1500 / _n5000 keep the sweep). The older tasks keep the 1500 inherited from the
 # single-modality study, with which their outputs were computed. Any other size writes to <MM_OUT>_n<N>
 # and repeats the whole selection.
-DEFAULT_RESERVOIR_SIZE = 3000 if TASK in ("dense", "speed") and PROPRIO_VEL else 1500
+DEFAULT_RESERVOIR_SIZE = 3000 if TASK in ("dense", "dense_ego", "dense_center", "speed") and PROPRIO_VEL else 1500
 RESERVOIR_SIZE = int(os.environ.get("CLEAVER_MM_NEURONS", str(DEFAULT_RESERVOIR_SIZE)))
 if RESERVOIR_SIZE != DEFAULT_RESERVOIR_SIZE:
     MM_OUT = MM_OUT.with_name(MM_OUT.name + f"_n{RESERVOIR_SIZE}")

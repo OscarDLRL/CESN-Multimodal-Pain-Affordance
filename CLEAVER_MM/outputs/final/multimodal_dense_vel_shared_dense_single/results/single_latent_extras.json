@@ -1,0 +1,84 @@
+{
+  "alignment_fit": {
+    "gap_rms": 10.487236976623535,
+    "zv_spread_rms": 11.313708305358887,
+    "gap_over_spread": 0.9269495606422424,
+    "zv_to_own_zp_retrieval_pct": 1.3786008581519127
+  },
+  "alignment_test": {
+    "gap_rms": 10.262194633483887,
+    "zv_spread_rms": 10.384714126586914,
+    "gap_over_spread": 0.988201916217804,
+    "zv_to_own_zp_retrieval_pct": 1.0493827052414417
+  },
+  "decoded_angles": [
+    {
+      "observed": "vision",
+      "window": "observed window",
+      "angle_nrmse": 0.08584405481815338,
+      "context_free_mean": 0.5027194023132324,
+      "ae_ceiling_decode_true_zv": 0.14292211830615997
+    },
+    {
+      "observed": "vision",
+      "window": "future",
+      "angle_nrmse": 0.7222596406936646,
+      "context_free_mean": 0.7870391607284546,
+      "ae_ceiling_decode_true_zv": 0.1619860678911209
+    },
+    {
+      "observed": "vision",
+      "window": "all",
+      "angle_nrmse": 0.6724287271499634,
+      "context_free_mean": 0.7549013495445251,
+      "ae_ceiling_decode_true_zv": 0.15954439342021942
+    },
+    {
+      "observed": "proprio",
+      "window": "observed window",
+      "angle_nrmse": 0.10204216092824936,
+      "context_free_mean": 0.5027194023132324,
+      "ae_ceiling_decode_true_zv": 0.14292211830615997
+    },
+    {
+      "observed": "proprio",
+      "window": "future",
+      "angle_nrmse": 1.1160374879837036,
+      "context_free_mean": 0.7870391607284546,
+      "ae_ceiling_decode_true_zv": 0.1619860678911209
+    },
+    {
+      "observed": "proprio",
+      "window": "all",
+      "angle_nrmse": 1.0385714769363403,
+      "context_free_mean": 0.7549013495445251,
+      "ae_ceiling_decode_true_zv": 0.15954439342021942
+    },
+    {
+      "observed": "vision+proprio",
+      "window": "observed window",
+      "angle_nrmse": 0.060570988804101944,
+      "context_free_mean": 0.5027194023132324,
+      "ae_ceiling_decode_true_zv": 0.14292211830615997
+    },
+    {
+      "observed": "vision+proprio",
+      "window": "future",
+      "angle_nrmse": 0.6011317372322083,
+      "context_free_mean": 0.7870391607284546,
+      "ae_ceiling_decode_true_zv": 0.1619860678911209
+    },
+    {
+      "observed": "vision+proprio",
+      "window": "all",
+      "angle_nrmse": 0.5594844222068787,
+      "context_free_mean": 0.7549013495445251,
+      "ae_ceiling_decode_true_zv": 0.15954439342021942
+    }
+  ],
+  "selection": {
+    "leak": 0.15,
+    "gain_p": 3.0,
+    "gain_v": 1.0
+  }
+}

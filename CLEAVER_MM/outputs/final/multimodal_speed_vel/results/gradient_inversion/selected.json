@@ -1,0 +1,4 @@
+{
+  "S0": 0.1,
+  "criterion": "validation: mean speed MAE over n in NS"
+}

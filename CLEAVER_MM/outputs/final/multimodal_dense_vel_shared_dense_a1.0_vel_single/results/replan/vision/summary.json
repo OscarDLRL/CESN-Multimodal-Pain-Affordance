@@ -1,0 +1,30 @@
+{
+  "mode": "vision",
+  "run": "shared_dense_a1.0_vel",
+  "episodes": 108,
+  "brick_fast": {
+    "n": 18,
+    "replanned_pct": 100.0,
+    "safe_touch_pct": 88.88888888888889,
+    "painful_contact_pct": 0.0
+  },
+  "cleaver": {
+    "n": 36,
+    "stopped_pct": 100.0,
+    "contact_pct": 0.0
+  },
+  "safe_episodes_disturbed_pct": 0.0,
+  "replan": {
+    "n": 18,
+    "switch_jump_rad_median": 0.014300476759672165,
+    "clamped_steps_median": 18.0,
+    "tracking_err_rad_max": 0.027294635772705078,
+    "tcp_speed_contact_cms_median": 2.3458816576749086,
+    "touched_pct": 88.88888888888889,
+    "closest_to_contact_point_mm_median": 12.761345133185387
+  },
+  "criteria": {
+    "safe_touch": "impulse over the first 3 contact steps < 0.875 and no non-target contact",
+    "max_step": "1.5 x largest per-step joint change of the slow training reaches"
+  }
+}
