@@ -511,8 +511,11 @@ bullets(s, [
 image(s, "m_scenes.jpg", 0.6, 5.2, 8.4, 1.5);
 s.addNotes("A dataset clip: one layout and one robot start, and the fast reach to each of the three objects. The reach profile is the same, so the target can only be inferred from where the arm is heading, and for the brick the speed decides whether the touch hurts. Bottom: more layouts from the training set.");
 
-archSlide(S, "CESN-MM architecture", "space reserved: hand-drawn diagram, shared-latent version (option B)",
-  "Architecture of CESN-MM: visual encoders, three-object perception, the two-modality CESN with a shared reservoir, inversion over six (target, speed) hypotheses and the online stop.");
+s = slideOf("CONTENT", S);
+s.addText("CESN-MM architecture", { placeholder: "title" });
+image(s, "m_architecture.png", 0.6, 1.35, 12.13, 5.1, "center");
+caption(s, "The image and joint decoders train the autoencoder; at run time the CESN receives the context and the shared latent (or its own prediction ẑ) as feedback.", 0.6, 6.5, 12.13);
+s.addNotes("The architecture of CESN-MM. The autoencoder encodes the first image into a static latent, each later frame's difference into a dynamic latent, and the joint readings into a joint latent; the two dynamic latents are blended into one 128-dimensional shared latent, trained so that both encodings of the same instant coincide. The CESN receives the context, object, speed and object position plus the static latent, and the shared latent as feedback; its prediction is decoded into an image and into joint angles.");
 // MM model: one shared latent
 s = slideOf("CONTENT", S);
 s.addText("One CESN on one shared latent vector for camera and joints", { placeholder: "title" });
