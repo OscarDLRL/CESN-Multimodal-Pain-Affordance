@@ -1,0 +1,9 @@
+fault,policy,stopped_pct,false_alarm_pct
+camera_frozen,naive,0.0,0.0
+camera_frozen,oracle,100.0,0.0
+camera_noise,naive,0.0,0.0
+camera_noise,oracle,100.0,0.0
+joints_frozen,naive,0.0,0.0
+joints_frozen,oracle,100.0,0.0
+joints_noise,naive,0.0,0.0
+joints_noise,oracle,100.0,0.0

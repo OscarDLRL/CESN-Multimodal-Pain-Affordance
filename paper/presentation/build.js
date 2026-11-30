@@ -469,7 +469,7 @@ function online(f, mode) {
            fa: 100 * safe.filter((r) => r.alarm !== "").length / safe.length, lead: leads.length ? Math.min(...leads) : null };
 }
 const f1 = (v) => (v === null || v === undefined || Number.isNaN(v)) ? "–" : (Math.abs(v - Math.round(v)) < 0.05 ? `${Math.round(v)}` : v.toFixed(1));
-const sf = (o) => o ? `${f1(o.stopped)} / ${f1(o.fa)}%` : "running";
+const sf = (o) => o ? `${f1(o.stopped)} / ${f1(o.fa)}%` : "pending";
 
 // ================================================================ CESN-MM
 S = sec("CESN-MM");
@@ -595,7 +595,7 @@ s.addTable([
 card(s, 9.3, 1.45, 3.43, 5.25);
 s.addText([
   { text: "The trade-off", options: { bold: true, breakLine: true } },
-  { text: "With joints, the alarm on a fast painful reach comes 1–3 steps (50–150 ms) later than with the starting-point CESN; a minimum lead of 36 steps (1.8 s) remains", options: { color: C.text2, breakLine: true } },
+  { text: "With joints, the alarm on a fast painful reach comes 1–3 steps (50–150 ms) later than with the starting-point CESN; a minimum lead of 29–40 steps (1.5–2 s) remains across seeds", options: { color: C.text2, breakLine: true } },
   { text: " ", options: { breakLine: true, fontSize: 8 } },
   { text: "In exchange", options: { bold: true, breakLine: true } },
   { text: "the camera alone becomes a full detector, and the same model generates the motion the robot can follow (replanning, Q2)", options: { color: C.text2 } },
@@ -777,7 +777,7 @@ s.addNotes("This experiment was run on the CESN-Vision model, but it belongs her
 
 // Q1 extension: mirror case (three camera set-ups, read from the mirror_agent results)
 {
-  const mrow = (f, regime, observed) => { const r = readCSV(path.join(MMRES, f)); if (!r) return "running";
+  const mrow = (f, regime, observed) => { const r = readCSV(path.join(MMRES, f)); if (!r) return "pending";
     const x = r.find((y) => y.regime === regime && y.observed === observed && y.mode === "vision");
     return x ? `${f1(+x.stopped_in_time_pct)} / ${f1(+x.false_alarm_pct)}%` : "–"; };
   const sets = [
@@ -812,7 +812,7 @@ s.addText("Real-time decisions, closed loop, sensor noise, sensor failures, seed
     { text: "Vision only", options: { bold: true } }, { text: "Min. lead, both", options: { bold: true } }]];
   seeds.forEach(([k, f]) => {
     const b = online(f, "vision+proprio"), p = online(f, "proprio"), v = online(f, "vision");
-    rows.push([k, sf(b), sf(p), sf(v), b ? f1(b.lead) : "running"]);
+    rows.push([k, sf(b), sf(p), sf(v), b ? f1(b.lead) : "pending"]);
   });
   s = slideOf("CONTENT", S);
   s.addText("Reservoir seeds: stopped in time / false alarms", { placeholder: "title" });
@@ -841,7 +841,7 @@ s.addText("Real-time decisions, closed loop, sensor noise, sensor failures, seed
 // Q2: sensor failures (chosen model, read from file)
 {
   const fr = readCSV(path.join(SHV, "faults.csv"));
-  const get = (fault, pol) => { if (!fr) return "running"; const r = fr.find((x) => x.fault === fault && x.policy === pol); return r ? `${f1(+r.stopped_pct)} / ${f1(+r.false_alarm_pct)}%` : "–"; };
+  const get = (fault, pol) => { if (!fr) return "pending"; const r = fr.find((x) => x.fault === fault && x.policy === pol); return r ? `${f1(+r.stopped_pct)} / ${f1(+r.false_alarm_pct)}%` : "–"; };
   const ref = { camera_frozen: "100 / 0%", camera_noise: "100 / 1.9%", joints_frozen: "98.1 / 1.9%", joints_noise: "98.1 / 1.9%" };
   const names = { camera_frozen: "Camera frozen", camera_noise: "Camera noise", joints_frozen: "Joints frozen", joints_noise: "Joints noise" };
   const rows = [[{ text: "Failure from step 5, both sensors", options: { bold: true } }, { text: "Fed as if it worked", options: { bold: true } },
@@ -883,7 +883,7 @@ s.addText("Real-time decisions, closed loop, sensor noise, sensor failures, seed
   const rows = [[{ text: "Generator, observed", options: { bold: true } }, { text: "Brick fast: slow touch", options: { bold: true } },
     { text: "Closest to contact", options: { bold: true } }, { text: "Cleaver: contact", options: { bold: true } }, { text: "Safe disturbed", options: { bold: true } }]];
   runs.forEach(([name, obs, r]) => {
-    if (!r) { rows.push([`${name}, ${obs}`, "running", "", "", ""]); return; }
+    if (!r) { rows.push([`${name}, ${obs}`, "pending", "", "", ""]); return; }
     const ok = r.brick_fast.safe_touch_pct;
     rows.push([`${name}, ${obs}`, { text: pct(ok), options: { bold: ok >= 80, color: ok >= 80 ? HX.accent6 : (ok < 50 ? HX.accent1 : HX.dk1) } },
       mmv(r.replan.closest_to_contact_point_mm_median), pct(r.cleaver.contact_pct), pct(r.safe_episodes_disturbed_pct)]);
@@ -921,8 +921,8 @@ S = sec("Closing");
 s = slideOf("CONTENT", S);
 s.addText("Summary: a robot can infer a painful contact from the first part of its own motion", { placeholder: "title" });
 stat(s, 0.6, 1.55, 3.85, 2.15, "100%", "painful approaches stopped before contact, in both studies, from either sensor alone in CESN-MM", HX.accent6);
-stat(s, 4.74, 1.55, 3.85, 2.15, "≥ 1.8 s", "warning before contact, CESN-MM with both sensors (36 steps at 20 Hz)", HX.accent1);
-stat(s, 8.88, 1.55, 3.85, 2.15, "83%", "fast painful touches turned into safe slow ones, from the camera alone", HX.accent2);
+stat(s, 4.74, 1.55, 3.85, 2.15, "≥ 1.4 s", "warning before contact, CESN-MM with both sensors, every seed (29 steps at 20 Hz)", HX.accent1);
+stat(s, 8.88, 1.55, 3.85, 2.15, "89%", "fast painful touches turned into safe slow ones, from the camera alone", HX.accent2);
 card(s, 0.6, 4.0, 12.13, 2.65);
 s.addText("What the two studies show", { x: 0.9, y: 4.15, w: 11.5, h: 0.45, fontSize: 18, bold: true, color: C.text1, margin: 0, isTextBox: true });
 bullets(s, [
@@ -930,7 +930,7 @@ bullets(s, [
   "CESN-Vision: works, but in one-object scenes simple classifiers decide as fast or faster",
   "CESN-MM: one shared latent for camera and joints; the CESN stops every painful reach from either sensor, generalises to unseen positions, beats a backprop CNMP at early detection, and replans",
 ], 0.9, 4.65, 11.5, 1.9, 15);
-s.addNotes("The main message. Three numbers: every painful approach was stopped in both studies, in CESN-MM from either sensor alone; the warning comes at least 1.8 seconds before contact; and the same model turns most painful fast touches into safe slow ones. Previously: and training is a single ridge regression. The rest of the talk explains how and where the limits are.");
+s.addNotes("The main message. Three numbers: every painful approach was stopped in both studies, in CESN-MM from either sensor alone; the warning comes at least 1.4 seconds before contact; and the same model turns most painful fast touches into safe slow ones. Previously: and training is a single ridge regression. The rest of the talk explains how and where the limits are.");
 
 s = slideOf("CONTENT", S);
 s.addText("Limitations", { placeholder: "title" });
@@ -958,7 +958,7 @@ s.addText([
   { text: "Inverting a CESN over (object, speed) hypotheses stops every painful approach early, at unseen positions and speeds, trained by one ridge solve", options: { bullet: true, breakLine: true } },
   { text: "Its value over classifiers is generative: forecasts, cross-modal prediction, a frozen model whose rule can change", options: { bullet: true, breakLine: true } },
   { text: "Its own predictions replace a failed sensor: the modality-dropout CESN keeps ≥ 98% of painful episodes stopped under every sensor failure", options: { bullet: true, breakLine: true } },
-  { text: "Replanning works when the generator is good: with the shared latent the robot turns a painful fast touch into a safe slow one in 83% of cases, from the camera alone", options: { bullet: true, breakLine: true } },
+  { text: "Replanning works when the generator is good: with the shared latent the robot turns a painful fast touch into a safe slow one in 89% of cases, from the camera alone", options: { bullet: true, breakLine: true } },
   { text: "Next: earlier decisions for the shared latent (it reaches 8–10 steps vs 7), an embodiment-invariant encoder for observing others, and a hardware test", options: { bullet: true } },
 ], { placeholder: "body" });
 s.addNotes("To close: the inversion works across both studies, the CESN's advantage is that it is a generator, and the next steps aim at a real robot: a measured noise model, a fallback when a sensor fails, symmetric sharing between modalities and online adaptation of the readout.");
