@@ -620,9 +620,13 @@ s.addChart(pres.charts.BAR, [
   { name: "Nothing observed", labels: ["Vision prediction", "Joint prediction"], values: [0.087, 0.260] },
 ], { x: 0.6, y: 1.4, w: 7.4, h: 5.3, barDir: "col", barGrouping: "clustered", ...chartText,
   chartColors: [HX.accent6, HX.accent4, HX.accent3, HX.accent5], showLegend: true, legendPos: "b",
-  showValue: true, dataLabelPosition: "outEnd", dataLabelFontSize: 11, dataLabelColor: HX.dk1, dataLabelFormatCode: "0.00",
+  showValue: true, dataLabelPosition: "outEnd", dataLabelFontSize: 11, dataLabelColor: HX.dk1, dataLabelFormatCode: "0.000",
   valAxisMinVal: 0, valAxisMaxVal: 0.3, valAxisMajorUnit: 0.05, valAxisLabelFormatCode: "0.00",
-  showTitle: true, title: "Prediction error (NRMSE), first 30 steps, true hypothesis", titleFontSize: 14, titleColor: HX.dk1 });
+  showTitle: true, title: "Prediction error (NRMSE), first 30 steps, true hypothesis", titleFontSize: 14, titleColor: HX.dk1,
+  catAxisHidden: true, layout: { x: 0.1, y: 0.12, w: 0.86, h: 0.66 } });
+// category labels as text: some viewers (Google Slides) show text categories of this chart as 1, 2
+[["Vision prediction", 1.63], ["Joint prediction", 4.81]].forEach(([t, x]) =>
+  s.addText(t, { x, y: 5.58, w: 2.6, h: 0.35, fontSize: 13, bold: true, color: C.text2, align: "center", margin: 0, isTextBox: true }));
 stat(s, 8.3, 1.4, 4.43, 1.6, "99.9%", "of the state reached with both modalities is reproduced by joints alone", HX.accent4);
 stat(s, 8.3, 3.2, 4.43, 1.6, "0.4%", "reproduced by vision alone: the camera barely moves the state", HX.accent3);
 card(s, 8.3, 5.0, 4.43, 1.7);
