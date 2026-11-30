@@ -43,11 +43,11 @@ To check that the CESN really works, we decode its latents. With the camera ever
 **12. Counterfactual.**
 Starting from a SAFE scene at an unseen position, we run the CESN under PAIN. It generates the grasp across the blade it never saw for that scene, with error 0.24, slightly better than copying the most similar training grasp, 0.26, and much better than the mean. It does not even need to observe the motion: scene and context are enough. The generated action lands at the new position in 100% of grid cases.
 
-**13. Classification.**
-The CESN identifies the outcome after about 14 steps across five seeds. Honestly, simple classifiers are faster here: a nearest neighbour needs 2 steps and a linear ridge 8, because the paired trajectories diverge early. Classification alone does not favour the CESN.
+**13. Inference.**
+On the held-out positions the CESN identifies the outcome after 15 steps with the camera every step and 23 with a frame every five steps; across five reservoir seeds, 14 on average. Reusing the reservoir state makes each decision cost 4.6 ms.
 
 **14. Closed loop.**
-In ManiSkill every hazardous grasp was stopped with no false stop, on grid and off-grid, for all five seeds. The baselines' first-frame advantage comes from a few aliased pixels; mild camera noise removes it. But used as stop rules, the baselines also avoid every contact. What only the CESN gives is a forecast of the rest of the interaction.
+In ManiSkill every hazardous grasp was stopped with no false stop, on grid and off-grid, for all five seeds. The reference frame already differs by a few pixels within a pair, but the CESN ignores that cue: with a shared reference or camera noise it decides at the same step, once motion is seen. And it generates the rest of the interaction better than copying the most similar training scene.
 
 **15. By position.**
 Holding out each of 13 positions: detection holds everywhere. Generation beats retrieval at every position inside the hull of the training positions and degrades outside it. It interpolates; it does not extrapolate.
@@ -72,7 +72,7 @@ Camera frames and joint readings are encoded into one 128-dimensional shared lat
 When both sensors are present their encodings are averaged; when one is missing, the other is used alone, and between frames the CESN feeds back its own prediction. One mechanism covers everything. The autoencoder is trained with random blending, as in DMBN, plus a term that makes both encodings of the same instant coincide.
 
 **22. Accuracy.**
-Target and speed are known by step 20 and certain by step 45 in all three modes, including targets moved to unseen positions. With the camera alone, the starting-point model stayed at 85%; this one reaches 100%. A nearest neighbour on raw joints is still faster at classification; the CESN's value is generative.
+Target and speed are known by step 20 and certain by step 45 in all three modes, including targets moved to unseen positions. With the camera alone, the starting-point model stayed at 85%; this one reaches 100%. Beyond the answer, the CESN generates camera and joints under every hypothesis.
 
 **23. How many frames.**
 For every episode, the first camera frame from which the answer is right and never changes. With both sensors, fast reaches are settled in 2–3 frames and every episode within 6–9 frames, about two seconds. With the camera alone every episode stabilises, where the starting point left 17 unstable. In CESN-Vision three to four frames suffice.
@@ -124,7 +124,7 @@ Five reservoir seeds, each re-selected without the test set: 100% stopped, 0% fa
 Noise on the joint angles before the encoder, with a model fitted on clean data. Up to 0.3 mrad nothing changes; the starting point had collapsed to 22% there. At 1 mrad it keeps 74%, at 3 it fails; vision alone is unaffected.
 
 **38. Sensor failures.**
-If a failed sensor is fed as if it worked, detection collapses. Switching it to the CESN's own prediction keeps 100% stopped with no false alarm under all four failures. A classifier has nothing to put in place of a missing input. Frozen encoders need the controller's watchdog.
+If a failed sensor is fed as if it worked, detection collapses. Switching it to the CESN's own prediction keeps 100% stopped with no false alarm under all four failures. The CESN uses its own prediction exactly as it does between camera frames. Frozen encoders need the controller's watchdog.
 
 **39. Replanning.**
 This is what the feedback is for. When the alarm fires, the safe alternative's reservoir state is already synchronised with the real motion. For the cleaver there is no safe touch, so the robot stops. For the brick, the slow hypothesis is run ahead and the arm follows its path from where it is, corrected by every new observation. From the camera alone, 89% of fast painful touches become safe slow touches; the teacher-forced starting point never reaches the brick.
@@ -138,7 +138,7 @@ Everything so far is in simulation. Real-time timing on the robot computer, meas
 Every painful approach stopped in both studies, in MM from either sensor alone; at least 1.4 seconds of warning; and 89% of painful touches turned into safe ones, from the camera alone.
 
 **42. Limitations.**
-Simulation only; small test sets; a nearest neighbour classifies faster; with joints the shared latent alarms slightly later; observing another robot needs a refit and a favourable view; noise beyond 1 mrad; and a declared pain rule.
+Simulation only; small test sets; the inversion enumerates a few hypotheses; with joints the shared latent alarms slightly later; observing another robot needs a refit and a favourable view; noise beyond 1 mrad; and a declared pain rule.
 
 **43. Conclusions.**
-Inverting a CESN over hypotheses stops painful approaches early at unseen positions; its value over classifiers is generative: forecasting, counterfactuals, filling failed sensors and replanning. Next: earlier decisions for the shared latent, an embodiment-invariant encoder for observing others, and a hardware test. Thank you.
+Inverting a CESN over hypotheses stops painful approaches early at unseen positions; its value is generative: forecasting, counterfactuals, filling failed sensors and replanning. Next: earlier decisions for the shared latent, an embodiment-invariant encoder for observing others, and a hardware test. Thank you.

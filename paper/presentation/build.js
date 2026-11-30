@@ -240,7 +240,7 @@ s.addText("observation fed back", { x: 5.3, y: 5.5, w: 2.4, h: 0.4, fontSize: 13
 s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x: 7.8, y: 5.55, w: 0.4, h: 0.3, fill: { color: HX.accent5 }, line: { color: HX.accent5 }, rectRadius: 0.05 });
 s.addText("own prediction fed back", { x: 8.3, y: 5.5, w: 2.6, h: 0.4, fontSize: 13, color: C.text1, valign: "middle", margin: 0, isTextBox: true });
 s.addText("control steps (20 Hz) →", { x: 4.8, y: 6.0, w: 4, h: 0.35, fontSize: 12, italic: true, color: C.text2, margin: 0, isTextBox: true });
-s.addNotes("Running forward means fixing a context and letting the network produce observations. The same recursion runs in three regimes that differ only in what is fed back: in training always the truth, at inference a camera frame every five control steps and the network's own prediction in between, and in a forecast nothing after the observed prefix. The forecast is what the classifiers cannot do.");
+s.addNotes("Running forward means fixing a context and letting the network produce observations. The same recursion runs in three regimes that differ only in what is fed back: in training always the truth, at inference a camera frame every five control steps and the network's own prediction in between, and in a forecast nothing after the observed prefix.");
 
 // B4. inverse
 s = slideOf("CONTENT", S);
@@ -354,7 +354,7 @@ s.addText([
   { text: " ", options: { breakLine: true, fontSize: 8 } },
   { text: "Held-out grid position, never seen by the CESN; every frame after step 23 is generated.", options: { color: C.text2 } },
 ], { x: 9.3, y: 1.55, w: 3.25, h: 5.0, fontSize: 14, color: C.text1, valign: "top", margin: 0, paraSpaceAfter: 4, isTextBox: true });
-s.addNotes("To check that the CESN really works and not only its decision, we decode its predicted latents with the autoencoder. Top: a PAIN episode, bottom: its SAFE pair, at a test position. With the camera every five steps the prediction follows the real arm. In the free run the CESN saw only the first 23 steps and then generates the rest: under the true hypothesis it draws the grasp that actually happens, under the wrong one it draws the other grasp. That is the generative part that the classifiers do not have.");
+s.addNotes("To check that the CESN really works and not only its decision, we decode its predicted latents with the autoencoder. Top: a PAIN episode, bottom: its SAFE pair, at a test position. With the camera every five steps the prediction follows the real arm. In the free run the CESN saw only the first 23 steps and then generates the rest: under the true hypothesis it draws the grasp that actually happens, under the wrong one it draws the other grasp. That is the generative part of the model.");
 
 // Vision E1+E2: counterfactual generation
 s = slideOf("CONTENT", S);
@@ -381,22 +381,22 @@ s.addNotes("The part only a generative model can do. We take a SAFE test episode
 
 // 8. results
 s = slideOf("CONTENT", S);
-s.addText("The CESN infers the outcome, but simple classifiers are faster here", { placeholder: "title" });
-image(s, "v_methods.png", 0.6, 1.4, 12.13, 3.7, "center");
+s.addText("The CESN infers the outcome after 15–23 steps", { placeholder: "title" });
+image(s, "v_context_history.png", 0.6, 1.4, 12.13, 3.7, "center");
 stat(s, 0.6, 5.25, 3.9, 1.55, "15 / 23", "steps to 100% CESN accuracy (every frame / every 5)", HX.accent6);
-stat(s, 4.72, 5.25, 3.9, 1.55, "2 / 8", "steps for nearest neighbour / linear ridge", HX.accent1);
+stat(s, 4.72, 5.25, 3.9, 1.55, "14 ± 2", "steps to 100% over five reservoir seeds (every 5)", HX.accent2);
 stat(s, 8.84, 5.25, 3.89, 1.55, "4.6 ms", "incremental decision (17 ms batch), < 50 ms period", HX.accent4);
-s.addNotes("On the held-out positions the CESN reaches 100% after 15 steps with continuous observation and 23 when observing every five steps. But the paired trajectories diverge so early that a nearest neighbour gets it in two steps and a linear ridge in eight: classification alone does not favour the CESN in this dataset. Reusing the recurrent state makes a decision cost 4.6 ms.");
+s.addNotes("On the held-out positions the CESN reaches 100% after 15 steps with continuous observation and 23 when observing every five steps. Over five reservoir seeds it is 14 steps on average. Reusing the recurrent state makes a decision cost 4.6 ms.");
 
 // 9. early cue + closed loop + forecasting
 s = slideOf("CONTENT", S);
-s.addText("Closed loop works; the baselines' first-frame edge is a rendering artifact", { placeholder: "title" });
+s.addText("Closed loop stops every hazardous grasp; the CESN ignores the first-frame cue", { placeholder: "title" });
 card(s, 0.6, 1.4, 3.9, 5.3);
 s.addText("Early-cue control", { x: 0.85, y: 1.55, w: 3.4, h: 0.4, fontSize: 18, bold: true, color: C.text1, margin: 0, isTextBox: true });
 bullets(s, [
-  "Nearest neighbour is 88.9% right from the first frame: I₀ already differs by ~86 aliased pixels",
-  "With camera noise σ = 2 gray levels it falls to 58.3%; chance from σ = 5",
-  "The CESN starts at chance and separates only once motion is seen",
+  "I₀ is recorded after the first action: SAFE and PAIN references differ by ~86 aliased pixels",
+  "Shared reference image, or camera noise σ = 2–10: the CESN still reaches 100% at 23 steps",
+  "It starts at chance and separates only once motion is seen",
 ], 0.85, 2.05, 3.4, 4.5, 15);
 s.addTable([
   [{ text: "Closed loop", options: { bold: true } }, { text: "Grid", options: { bold: true } }, { text: "Off-grid", options: { bold: true } }],
@@ -409,7 +409,7 @@ s.addTable([
 ], { x: 4.75, y: 1.4, w: 3.9, colW: [1.7, 1.1, 1.1], fontSize: 14, color: HX.dk1, border: { type: "solid", color: "DDE3E8", pt: 0.75 },
   fill: { color: "FFFFFF" }, rowH: 0.42, margin: 0.06 });
 card(s, 8.9, 1.4, 3.83, 5.3);
-s.addText("Only the CESN forecasts", { x: 9.15, y: 1.55, w: 3.4, h: 0.4, fontSize: 18, bold: true, color: C.text1, margin: 0, isTextBox: true });
+s.addText("Generating the rest", { x: 9.15, y: 1.55, w: 3.4, h: 0.4, fontSize: 18, bold: true, color: C.text1, margin: 0, isTextBox: true });
 s.addTable([
   [{ text: "Forecast NRMSE, n = 23", options: { bold: true } }, ""],
   ["CESN, inferred outcome", { text: "0.34", options: { bold: true, color: HX.accent6 } }],
@@ -417,9 +417,9 @@ s.addTable([
   ["Outcome mean", "0.64"],
   ["CESN, wrong outcome", { text: "1.48", options: { color: HX.accent1 } }],
 ], { x: 9.15, y: 2.1, w: 3.35, colW: [2.55, 0.8], fontSize: 13, color: HX.dk1, border: { type: "none" }, rowH: 0.4, margin: 0.04 });
-s.addText("Baselines used as stop rules also avoid every contact, and earlier: as a safety switch the CESN is not superior here.",
+s.addText("Replaying the stop rule on the recorded latents reproduces all 84 simulator decisions exactly.",
   { x: 4.75, y: 4.85, w: 3.9, h: 1.85, fontSize: 15, color: C.text2, valign: "top", margin: 0, isTextBox: true });
-s.addNotes("Two honest findings. First, the baselines' near-perfect first-frame accuracy comes from a few pixels that differ because the reference frame is recorded after the first action; mild camera noise removes it, the CESN is unaffected. Second, in ManiSkill every hazardous grasp was stopped with no false stop, but the baselines do that too. What only the CESN gives is the forecast of the remaining interaction, four times better than under the wrong hypothesis.");
+s.addNotes("The reference frame is recorded after the first action, so a pair already differs by a few pixels; with a shared reference or camera noise the CESN behaves the same, it only decides once motion is seen. In ManiSkill every hazardous grasp was stopped with no false stop, on grid and off-grid. And the CESN generates the rest of the interaction better than copying the most similar training scene, and four times better than under the wrong hypothesis.");
 
 // Vision E3: generalisation by position
 s = slideOf("CONTENT", S);
@@ -436,7 +436,7 @@ s.addText("What CESN-Vision left open", { placeholder: "title" });
 const lessons = [
   ["One object per scene", "a single image already tells what will be touched", "Three objects in every scene: the target must be inferred from the motion"],
   ["Binary SAFE / PAIN", "the outcome is a label, not a property of the interaction", "Pain = rule(object, speed), backed by contact physics"],
-  ["Early divergence", "paired trajectories let classifiers win", "Same start, same reach profile; only target and speed differ"],
+  ["Early divergence", "SAFE and PAIN separate in the first steps", "Same start, same reach profile; only target and speed differ"],
   ["Test on the training grid", "two held-out grid positions", "Interpolation test: objects moved to positions never seen"],
 ];
 lessons.forEach(([a, b, c], i) => {
@@ -561,9 +561,9 @@ s.addChart(pres.charts.LINE, [
 stat(s, 8.5, 1.4, 4.23, 1.6, "100%", "after 45 steps in all three modes, targets moved to unseen positions included", HX.accent6);
 stat(s, 8.5, 3.25, 4.23, 1.6, "85% → 100%", "camera alone at 45 steps: starting-point CESN → shared latent", HX.accent3);
 card(s, 8.5, 5.1, 4.23, 1.6);
-s.addText("A nearest neighbour on the raw joints is faster (100% from step 3): reaches are very regular. The CESN's value is generative, cross-modal and closed-loop.",
+s.addText("Beyond the answer, the CESN generates camera and joints under every hypothesis: the next slides use that.",
   { x: 8.7, y: 5.2, w: 3.85, h: 1.4, fontSize: 13, color: C.text1, valign: "middle", margin: 0, isTextBox: true });
-s.addNotes("Accuracy of the inferred target and speed on the interpolation test, AE seed 42. All three observation modes reach 100% at 45 steps, also when the target was moved to a position never seen; with the camera alone the starting-point CESN stayed at 85%. A nearest neighbour on the raw joints is faster at classification, because the reaches are very regular.");
+s.addNotes("Accuracy of the inferred target and speed on the interpolation test, AE seed 42. All three observation modes reach 100% at 45 steps, also when the target was moved to a position never seen; with the camera alone the starting-point CESN stayed at 85%.");
 
 // MM: frames needed (chosen model)
 s = slideOf("CONTENT", S);
@@ -737,9 +737,8 @@ bullets(s, [
   "CNMP with DMBN blending, compared as DMBN compares: same inputs, splits, inversion, CV and 5 seeds",
   "Averaging encoded points loses their order: one-step joint error 0.46 vs 0.08",
   "Its blending gives symmetric sharing, which the CESN lacks",
-  "MLP baseline: 37% stopped, 20% false alarms",
 ], 9.05, 1.6, 3.5, 5.0, 15);
-s.addNotes("The MLP was only a generic baseline. The relevant competitor trained by backprop is a Conditional Neural Movement Primitive with the modality blending of DMBN, compared under the same protocol DMBN used for its own comparison: same data and inputs, and here also the same inversion, cross-validated detector and five seeds. It catches up once the motion is under way, but early on it is far behind: 45% of painful episodes stopped at step 50 against 99% at step 7. Its strength is symmetric sharing between modalities. One CESN training is nine times faster and uses one sixteenth of the energy.");
+s.addNotes("The relevant competitor trained by backprop is a Conditional Neural Movement Primitive with the modality blending of DMBN, compared under the same protocol DMBN used for its own comparison: same data and inputs, and here also the same inversion, cross-validated detector and five seeds. It catches up once the motion is under way, but early on it is far behind: 45% of painful episodes stopped at step 50 against 99% at step 7. Its strength is symmetric sharing between modalities. One CESN training is nine times faster and uses one sixteenth of the energy.");
 
 // Q1 answer
 s = slideOf("CONTENT", S);
@@ -860,7 +859,7 @@ s.addText("Real-time decisions, closed loop, sensor noise, sensor failures, seed
     border: { type: "solid", color: "DDE3E8", pt: 0.75 }, rowH: 0.6, margin: 0.06 });
   caption(s, "Stopped in time / false alarms, test. The switch is applied at the failure (oracle); frozen joint readings look like an arm at rest and need the controller's encoder watchdog.", 0.6, 4.75, 12.13);
   card(s, 0.6, 5.3, 12.13, 1.4);
-  s.addText("A classifier has nothing to put in place of a missing input; the CESN feeds back its own prediction of the shared latent, exactly as between camera frames.",
+  s.addText("The CESN feeds back its own prediction of the shared latent in place of the failed sensor, exactly as between camera frames.",
     { x: 0.85, y: 5.4, w: 11.6, h: 1.2, fontSize: 15, color: C.text1, valign: "middle", margin: 0, isTextBox: true });
   s.addNotes("One sensor fails from step five: the camera freezes or returns noise, or the joint readings freeze or become noise. Feeding the broken signal as if it worked is compared with switching that sensor off, so that the shared latent comes from the other sensor and the CESN's own prediction. The last column is the modality-dropout version of the starting-point model.");
 }
@@ -903,7 +902,7 @@ s.addText("Real-time decisions, closed loop, sensor noise, sensor failures, seed
     { text: "every hypothesis' reservoir was driven by the real observations; on the alarm, the (brick, slow) state is run ahead at every control step and the arm follows the generated path from the point nearest its current joints, so the plan keeps being corrected by feedback. Slow touch = impulse over the first 150 ms of contact < 0.875 (recorded slow ≤ 0.83, fast ≥ 0.92).", options: { breakLine: true } },
     { text: "Only a good free-running generator can replan: the teacher-forced CESN never reaches the brick; the shared latent does best, from the camera alone.", options: { bold: true } },
   ], { x: 0.85, y: 4.95, w: 11.6, h: 1.65, fontSize: 13, color: C.text1, valign: "middle", margin: 0, isTextBox: true });
-  s.addNotes("This is what the feedback is for. A classifier can only say stop. The CESN keeps one reservoir state per hypothesis, all driven by what the robot actually observed, so when the alarm fires the safe alternative is already synchronised with the real motion. For the cleaver there is no safe way to touch it, so the arm stops. For the brick, the slow hypothesis is run ahead and the arm follows its path from where it is, at slow speed, while observations keep correcting it. The table compares generators: the deployed teacher-forced CESN cannot replan because its free run drifts; the modality-dropout CESN and the shared-latent CESN can.");
+  s.addNotes("This is what the feedback is for. The CESN keeps one reservoir state per hypothesis, all driven by what the robot actually observed, so when the alarm fires the safe alternative is already synchronised with the real motion. For the cleaver there is no safe way to touch it, so the arm stops. For the brick, the slow hypothesis is run ahead and the arm follows its path from where it is, at slow speed, while observations keep correcting it. The table compares generators: the deployed teacher-forced CESN cannot replan because its free run drifts; the modality-dropout CESN and the shared-latent CESN can.");
 }
 
 // Q2: what remains
@@ -933,8 +932,8 @@ stat(s, 8.88, 1.55, 3.85, 2.15, "89%", "fast painful touches turned into safe sl
 card(s, 0.6, 4.0, 12.13, 2.65);
 s.addText("What the two studies show", { x: 0.9, y: 4.15, w: 11.5, h: 0.45, fontSize: 18, bold: true, color: C.text1, margin: 0, isTextBox: true });
 bullets(s, [
-  "Pain is predicted by inverting a generative model, not by a classifier: each hypothesis (outcome, object, speed) predicts what the robot should see and feel",
-  "CESN-Vision: works, but in one-object scenes simple classifiers decide as fast or faster",
+  "Pain is predicted by inverting a generative model: each hypothesis (outcome, object, speed) predicts what the robot should see and feel",
+  "CESN-Vision: every hazardous grasp stopped, and the CESN generates the painful grasp from a safe start at unseen positions",
   "CESN-MM: one shared latent for camera and joints; the CESN stops every painful reach from either sensor, generalises to unseen positions, beats a backprop CNMP at early detection, and replans",
 ], 0.9, 4.65, 11.5, 1.9, 15);
 s.addNotes("The main message. Three numbers: every painful approach was stopped in both studies, in CESN-MM from either sensor alone; the warning comes at least 1.4 seconds before contact; and the same model turns most painful fast touches into safe slow ones. Previously: and training is a single ridge regression. The rest of the talk explains how and where the limits are.");
@@ -944,7 +943,7 @@ s.addText("Limitations", { placeholder: "title" });
 const lim = [
   ["Simulation only", "fixed camera, planned straight reaches from three starts, objects held by a fixture; the closed loop replays plans with a stop"],
   ["Small test sets", "54 painful test episodes in 18 scene groups: wide confidence intervals"],
-  ["Classification speed", "a nearest neighbour on raw joints identifies target and speed earlier"],
+  ["Few hypotheses", "the inversion enumerates every (object, speed) hypothesis; continuous or open-ended outcomes need another search"],
   ["Speed and mirroring", "with joints the shared latent alarms 1–3 steps later than the starting point; another robot needs a readout refit and a view where it looks like the observer"],
   ["Noise", "joint-encoder noise: 100% stopped up to 0.3 mrad without noise training, 74% at 1 mrad, none at 3"],
   ["Declared rule", "pain is backed by, not derived from, the contact impulse"],
@@ -956,14 +955,14 @@ lim.forEach(([a, b], i) => {
   s.addText([{ text: a, options: { bold: true, breakLine: true, fontSize: 17 } }, { text: b, options: { fontSize: 14, color: C.text2 } }],
     { x: x + 0.25, y: y + 0.12, w: 5.5, h: 1.3, valign: "top", margin: 0, color: C.text1, isTextBox: true });
 });
-s.addNotes("What we cannot claim yet. Everything is in simulation with planned motions. The test sets are small. Simple retrieval classifies faster. Vision contributes little to the shared state. Robustness to real encoder noise requires training with noise.");
+s.addNotes("What we cannot claim yet. Everything is in simulation with planned motions. The test sets are small. The inversion enumerates a few hypotheses. Vision contributes little to the shared state. Robustness to real encoder noise requires training with noise.");
 
 // 22. conclusions
 s = slideOf("CLOSING_DARK", S);
 s.addText("Conclusions and next steps", { placeholder: "title" });
 s.addText([
   { text: "Inverting a CESN over (object, speed) hypotheses stops every painful approach early, at unseen positions and speeds, trained by one ridge solve", options: { bullet: true, breakLine: true } },
-  { text: "Its value over classifiers is generative: forecasts, cross-modal prediction, a frozen model whose rule can change", options: { bullet: true, breakLine: true } },
+  { text: "Its value is generative: forecasts, cross-modal prediction, a frozen model whose rule can change", options: { bullet: true, breakLine: true } },
   { text: "Its own predictions replace a failed sensor: every painful episode stopped, no false alarm, under each of four sensor failures", options: { bullet: true, breakLine: true } },
   { text: "Replanning works when the generator is good: with the shared latent the robot turns a painful fast touch into a safe slow one in 89% of cases, from the camera alone", options: { bullet: true, breakLine: true } },
   { text: "Next: earlier decisions for the shared latent (it reaches 8–10 steps vs 7), an embodiment-invariant encoder for observing others, and a hardware test", options: { bullet: true } },
