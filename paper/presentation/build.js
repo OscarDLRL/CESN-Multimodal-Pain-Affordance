@@ -790,14 +790,14 @@ s.addNotes("This experiment was run on the CESN-Vision model, but it belongs her
   ];
   s = slideOf("CONTENT", S);
   s.addText("Observing another robot, DMBN's mirror setting, under three camera set-ups", { placeholder: "title" });
-  image(s, "m_mirror_views.png", 0.6, 1.35, 12.13, 1.7, "center");
+  image(s, "m_mirror_views.png", 0.6, 1.3, 12.13, 1.5, "center");
   const rows = [[{ text: "Set-up", options: { bold: true } }, { text: "Autoencoder", options: { bold: true } }, { text: "Own robot, vision", options: { bold: true } },
-    { text: "Other robot, zero-shot", options: { bold: true } }, { text: "Other robot, readout refit", options: { bold: true } }]];
-  sets.forEach(([n, ae, f]) => rows.push([n, ae, mrow(f, "zero_shot", "own robot"), mrow(f, "zero_shot", "other robot"), mrow(f, "adapt_other", "other robot")]));
-  s.addTable(rows, { x: 0.6, y: 3.2, w: 12.13, colW: [3.0, 1.9, 2.3, 2.5, 2.43], fontSize: 13, color: HX.dk1,
-    border: { type: "solid", color: "DDE3E8", pt: 0.75 }, rowH: 0.42, margin: 0.05 });
-  caption(s, "Stopped in time / false alarms, test, camera only. The other Panda performs the recorded touches; object XY from the simulator in all set-ups.", 0.6, 6.25, 12.13);
-  s.addNotes("DMBN's headline is the mirror response: seeing another robot act, the observer recognises the action in its own terms. We tested three camera set-ups. The egocentric one is a worst case: the own arm fills half the image and the other robot appears mirrored and at another scale. In (a) the other Panda stands beside the observer with the same orientation, seen by the original side camera, so its motion looks like the observer's own; in (b) a camera centred between two opposite robots sees both symmetrically. As in CESN-Vision, where a recoloured copy of the arm already gave 84% false stops, the representation is of the robot's own body unless the observation looks like it.");
+    { text: "Other robot, zero-shot", options: { bold: true } }, { text: "Other, readout refit", options: { bold: true } }, { text: "Other, fit on both robots", options: { bold: true } }]];
+  sets.forEach(([n, ae, f]) => rows.push([n, ae, mrow(f, "zero_shot", "own robot"), mrow(f, "zero_shot", "other robot"), mrow(f, "adapt_other", "other robot"), mrow(f, "adapt_joint", "other robot")]));
+  s.addTable(rows, { x: 0.6, y: 2.95, w: 12.13, colW: [2.75, 1.5, 1.85, 2.0, 1.95, 2.08], fontSize: 12, color: HX.dk1,
+    border: { type: "solid", color: "DDE3E8", pt: 0.75 }, rowH: 0.38, margin: 0.04 });
+  caption(s, "Stopped in time / false alarms, test, camera only. Object XY from the simulator. (a): when the other robot looks like the observer, transfer is partial; fitting the readout on both robots keeps the own robot at 98 / 0%.", 0.6, 6.4, 12.13);
+  s.addNotes("DMBN's headline is the mirror response: seeing another robot act, the observer recognises the action in its own terms. We tested three camera set-ups. The egocentric one is a worst case: the own arm fills half the image and the other robot appears mirrored and at another scale. In (a) the other Panda stands beside the observer with the same orientation, seen by the original side camera, so its motion looks like the observer's own; in (b) a camera centred between two opposite robots sees both symmetrically. Result: in the egocentric view nothing transfers; beside the observer, where the other robot's motion looks like its own, the shared latent stops 61% zero-shot but with 24% false alarms, and fitting the readout on demonstrations of both robots reaches 80% with 3.7% while the own robot stays at 98% with none. As in CESN-Vision, the representation is of the robot's own body, and transfer grows with how much the other agent looks like it.");
 }
 
 S = sec("CESN-MM · Q2");
@@ -938,7 +938,7 @@ const lim = [
   ["Simulation only", "fixed camera, planned straight reaches from three starts, objects held by a fixture; the closed loop replays plans with a stop"],
   ["Small test sets", "54 painful test episodes in 18 scene groups: wide confidence intervals"],
   ["Classification speed", "a nearest neighbour on raw joints identifies target and speed earlier"],
-  ["Speed and mirroring", "with joints the shared latent alarms 1–3 steps later than the starting point; no transfer to another robot"],
+  ["Speed and mirroring", "with joints the shared latent alarms 1–3 steps later than the starting point; another robot is recognised only partially, and only when it looks like the observer"],
   ["Noise", "real encoder noise needs noise-range training; beyond 3 mrad every variant fails"],
   ["Declared rule", "pain is backed by, not derived from, the contact impulse"],
 ];
