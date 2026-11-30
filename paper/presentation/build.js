@@ -266,7 +266,7 @@ s.addText([
   { text: "Stop", options: { bold: true, breakLine: true } },
   { text: "pain score > τ for K decisions in a row; τ, K by cross-validation", options: { color: C.text2 } },
 ], { x: 10.6, y: 1.6, w: 1.95, h: 4.6, fontSize: 13, color: C.text1, valign: "top", margin: 0, isTextBox: true });
-s.addText("CESN-Vision: 2 hypotheses. CESN-MM: 6, or 25 speeds when speed is continuous.",
+s.addText("CESN-Vision: 2 hypotheses (SAFE, PAIN). CESN-MM: 6 (3 objects × 2 speeds).",
   { x: 0.6, y: 6.55, w: 9.6, h: 0.35, fontSize: 12, italic: true, color: C.text2, margin: 0, isTextBox: true });
 s.addNotes("Inference runs the forward model backwards. Every hypothesis runs in parallel with its own context and its own reservoir state and predicts what should be observed. The hypothesis whose predictions match the observations best is the answer, and pain follows from a declared rule. The detector stops the robot after K consecutive confident decisions.");
 
@@ -612,7 +612,7 @@ s.addText("From a two-channel reservoir trained by teacher forcing, to modality 
 
 // 18. shared state
 s = slideOf("CONTENT", S);
-s.addText("The state is shared, but only joints shape it", { placeholder: "title" });
+s.addText("Starting point: the state is shared, but only joints shape it", { placeholder: "title" });
 s.addChart(pres.charts.BAR, [
   { name: "Both observed", labels: ["Vision prediction", "Joint prediction"], values: [0.046, 0.075] },
   { name: "Joints only", labels: ["Vision prediction", "Joint prediction"], values: [0.051, 0.076] },
@@ -621,12 +621,12 @@ s.addChart(pres.charts.BAR, [
 ], { x: 0.6, y: 1.4, w: 7.4, h: 5.3, barDir: "col", barGrouping: "clustered", ...chartText,
   chartColors: [HX.accent6, HX.accent4, HX.accent3, HX.accent5], showLegend: true, legendPos: "b",
   showValue: true, dataLabelPosition: "outEnd", dataLabelFontSize: 11, dataLabelColor: HX.dk1, dataLabelFormatCode: "0.00",
-  valAxisMinVal: 0, valAxisMaxVal: 0.3, valAxisLabelFormatCode: "0.0",
+  valAxisMinVal: 0, valAxisMaxVal: 0.3, valAxisMajorUnit: 0.05, valAxisLabelFormatCode: "0.00",
   showTitle: true, title: "Prediction error (NRMSE), first 30 steps, true hypothesis", titleFontSize: 14, titleColor: HX.dk1 });
 stat(s, 8.3, 1.4, 4.43, 1.6, "99.9%", "of the state reached with both modalities is reproduced by joints alone", HX.accent4);
 stat(s, 8.3, 3.2, 4.43, 1.6, "0.4%", "reproduced by vision alone: the camera barely moves the state", HX.accent3);
 card(s, 8.3, 5.0, 4.43, 1.7);
-s.addText("Like DMBN, any subset of modalities predicts all of them, but the sharing is one-sided: joints → vision works, vision → joints does not.",
+s.addText("One-sided: joints → vision works, vision → joints does not. Fixed next: modality dropout raises the camera's share to 23%, and the shared latent gives both sensors one channel.",
   { x: 8.5, y: 5.1, w: 4.05, h: 1.5, fontSize: 14, color: C.text1, valign: "middle", margin: 0, isTextBox: true });
 s.addNotes("Is this true multimodality? We ran the CESN with both, one or no modality. From joints alone it predicts the camera latents almost as well as when it sees them, so information crosses through the shared state. From vision alone the joint prediction is no better than with nothing at all. The vision-only mode decides through its loss, not through feedback.");
 
@@ -711,12 +711,12 @@ s.addTable([
   ["Alarm step, fast painful reach", { text: "7", options: { bold: true } }, "7", { text: "15–16", options: { color: HX.accent1 } }, "8–10"],
 ], { x: 0.6, y: 3.65, w: 12.13, colW: [3.3, 1.9, 1.9, 2.6, 2.43], fontSize: 13, color: HX.dk1, border: { type: "solid", color: "DDE3E8", pt: 0.75 },
   rowH: 0.46, margin: 0.05 });
-caption(s, "Δθ: the joint encoder also gets the per-step change of each angle, as the deployed CESN does.", 0.6, 6.5, 12.13);
+caption(s, "Δθ: the joint encoder also gets the per-step change of each angle, as the starting-point CESN does.", 0.6, 6.5, 12.13);
 s.addNotes("The second answer: make the modality space shared before the reservoir. A DMBN-style autoencoder encodes the camera and the joints into one 128-dimensional vector, trained with random blending of the two encodings and an extra term that makes both encodings of the same instant coincide; without that term they ended up as far apart as the whole latent spread. The CESN then has one feedback channel. Vision alone now stops 98 to 100 percent with no false alarm, and the joint angles generated from the camera alone are far better than the mean. The price: with joints observed it decides later. Giving the joint encoder the per-step change of the angles, as the deployed CESN has, recovers most of it: 8 to 10 steps instead of 15 to 16, against 7 for the deployed model, and it also improves the joints generated from vision.");
 
 // 20. CNP comparison
 s = slideOf("CONTENT", S);
-s.addText("Against a backprop generative model (CNMP), the CESN wins early detection and cost", { placeholder: "title" });
+s.addText("Starting-point CESN vs a backprop generative model (CNMP): earlier detection, lower cost", { placeholder: "title" });
 const G = { bold: true, color: HX.accent6 };
 s.addTable([
   [{ text: "Vision + proprioception, test", options: { bold: true } }, { text: "CESN", options: { bold: true } }, { text: "CNMP (backprop)", options: { bold: true } }],
@@ -753,8 +753,8 @@ s.addTable([
   rowH: 0.55, margin: 0.06 });
 caption(s, "Shared latent with Δθ, 3 AE seeds; CNMP: 5 seeds. * decoded joint angles over the whole episode (other columns: first-30-step NRMSE).", 0.6, 5.45, 12.13);
 card(s, 0.6, 5.9, 12.13, 0.85);
-s.addText([{ text: "Decision, rule fixed before the results: ", options: { bold: true } },
-  { text: "the shared latent would replace the deployed detector only with alarm ≤ 8 steps and 0% false alarms in every seed. It reached 8–10: two models — teacher-forced CESN for deployment (Q2), shared latent for Q1 and for replanning." }],
+s.addText([{ text: "Decision: ", options: { bold: true } },
+  { text: "the shared latent did not meet the rule fixed beforehand for replacing the starting point as a detector (alarm ≤ 8 steps; it reached 8–10). It is still adopted as the single CESN-MM model: two-way sharing, camera-only detection and replanning, at a cost of 1–3 steps." }],
   { x: 0.85, y: 5.95, w: 11.6, h: 0.75, fontSize: 13, color: C.text1, valign: "middle", margin: 0, isTextBox: true });
 s.addNotes("Putting the three generative models side by side. The reservoir trained by teacher forcing shares one way only. Withholding modalities in the readout makes it partly symmetric. Sharing the space before the reservoir, with an aligned DMBN-style autoencoder, gives all three properties that the CNMP has, while keeping the CESN's detection and cheap fit; the open cost is later decisions with joints.");
 
@@ -866,7 +866,7 @@ s.addText("Real-time decisions, closed loop, sensor noise, sensor failures, seed
   const RES = "/home/oscar/Projects/CESN_Multimodal_Pain_Affordance/CLEAVER_MM/outputs/final";
   const J = (p) => { const f = path.join(RES, p, "summary.json"); return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : null; };
   const runs = [
-    ["Teacher-forced CESN (deployed)", "vision + joints", J("multimodal_dense_vel/results/replan/vision_proprio")],
+    ["Starting point (teacher forcing)", "vision + joints", J("multimodal_dense_vel/results/replan/vision_proprio")],
     ["Modality-dropout CESN", "vision + joints", J("multimodal_dense_vel/results/replan/vision_proprio_md")],
     ["Shared latent, no Δθ", "vision only", J("multimodal_dense_vel_shared_dense_a1.0_single/results/replan/vision")],
     ["Shared latent + Δθ (chosen)", "vision + joints", J("multimodal_dense_vel_shared_dense_a1.0_vel_single/results/replan/vision_proprio")],
@@ -942,7 +942,7 @@ const lim = [
   ["Small test sets", "54 painful test episodes in 18 scene groups: wide confidence intervals"],
   ["Classification speed", "a nearest neighbour on raw joints identifies target and speed earlier"],
   ["Speed and mirroring", "with joints the shared latent alarms 1–3 steps later than the starting point; another robot needs a readout refit and a view where it looks like the observer"],
-  ["Noise", "real encoder noise needs noise-range training; beyond 3 mrad every variant fails"],
+  ["Noise", "joint-encoder noise: 100% stopped up to 0.3 mrad without noise training, 74% at 1 mrad, none at 3"],
   ["Declared rule", "pain is backed by, not derived from, the contact impulse"],
 ];
 lim.forEach(([a, b], i) => {
@@ -960,92 +960,11 @@ s.addText("Conclusions and next steps", { placeholder: "title" });
 s.addText([
   { text: "Inverting a CESN over (object, speed) hypotheses stops every painful approach early, at unseen positions and speeds, trained by one ridge solve", options: { bullet: true, breakLine: true } },
   { text: "Its value over classifiers is generative: forecasts, cross-modal prediction, a frozen model whose rule can change", options: { bullet: true, breakLine: true } },
-  { text: "Its own predictions replace a failed sensor: the modality-dropout CESN keeps ≥ 98% of painful episodes stopped under every sensor failure", options: { bullet: true, breakLine: true } },
+  { text: "Its own predictions replace a failed sensor: every painful episode stopped, no false alarm, under each of four sensor failures", options: { bullet: true, breakLine: true } },
   { text: "Replanning works when the generator is good: with the shared latent the robot turns a painful fast touch into a safe slow one in 89% of cases, from the camera alone", options: { bullet: true, breakLine: true } },
   { text: "Next: earlier decisions for the shared latent (it reaches 8–10 steps vs 7), an embodiment-invariant encoder for observing others, and a hardware test", options: { bullet: true } },
 ], { placeholder: "body" });
 s.addNotes("To close: the inversion works across both studies, the CESN's advantage is that it is a generator, and the next steps aim at a real robot: a measured noise model, a fallback when a sensor fails, symmetric sharing between modalities and online adaptation of the readout.");
-
-// ================================================================ appendix: starting-point model
-S = sec("Appendix");
-s = slideOf("SECTION_DARK", S);
-s.addText("Appendix · starting-point CESN-MM", { placeholder: "title" });
-s.addText("Two-channel CESN trained by teacher forcing: the results of the first version of the study", { placeholder: "body" });
-
-// 15. online stop
-s = slideOf("CONTENT", S);
-s.addText("The fused detector stops every painful reach about 51 steps early", { placeholder: "title" });
-image(s, "m_online.png", 0.6, 1.4, 12.13, 3.4, "center");
-stat(s, 0.6, 5.05, 3.9, 1.65, "100%", "painful episodes stopped, moved and anchor targets", HX.accent6);
-stat(s, 4.72, 5.05, 3.9, 1.65, "0%", "false alarms with vision + proprioception", HX.accent2);
-stat(s, 8.84, 5.05, 3.89, 1.65, "step 7", "median alarm on fast painful reaches (contact ~58)", HX.accent1);
-s.addNotes("The detector frozen by cross-validation, applied once to the test set. With both modalities every painful episode is stopped, with no false alarm, at step 7 for fast reaches. Vision alone stops 70% with 7% false alarms.");
-
-// 17. continuous speed
-s = slideOf("CONTENT", S);
-s.addText("With a continuous speed, enumeration estimates unseen speeds as well as gradient optimisers", { placeholder: "title" });
-image(s, "s_optim.png", 0.6, 1.4, 12.13, 3.5, "center");
-stat(s, 0.6, 5.15, 3.9, 1.55, "7.37 / 11.12", "cm/s estimated for unseen 7.5 / 11 cm/s, after 20 steps", HX.accent6);
-stat(s, 4.72, 5.15, 3.9, 1.55, "0.34 cm/s", "speed error, grid of 25 (L-BFGS 0.32 at 6x the time)", HX.accent4);
-stat(s, 8.84, 5.15, 3.89, 1.55, "12–15 mm", "error when XY is inverted too, vs 7.5 mm from perception", HX.accent1);
-s.addNotes("Speed is drawn continuously and two speed bands are never in training. The CESN estimates the unseen test speeds within about 0.3 cm/s. Enumerating 25 speeds is as good as golden-section, L-BFGS or Adam at a fraction of their cost. Inverting the object position as well makes it worse than perception, so positions come from perception.");
-
-// 16. closed loop + seeds
-s = slideOf("CONTENT", S);
-s.addText("In ManiSkill the robot avoids every painful contact, across seeds", { placeholder: "title" });
-s.addTable([
-  [{ text: "Closed loop (108 test episodes)", options: { bold: true } }, { text: "Two speeds", options: { bold: true } }, { text: "Continuous speed", options: { bold: true } }],
-  ["Painful contacts avoided", { text: "100%", options: { bold: true, color: HX.accent6 } }, { text: "100%", options: { bold: true, color: HX.accent6 } }],
-  ["False stops", "0%", "1.9% (1 of 54)"],
-  ["Median / minimum lead (steps)", "51.5 / 48", "62 / 41"],
-  ["Non-target contacts", "0", "0"],
-  ["Mean detector step", "1.5 ms", "1.7 ms"],
-  [{ text: "Five reservoir seeds (test, V+P)", options: { bold: true } }, "", ""],
-  ["Stopped in time", "99.3 ± 1.7%", "100 ± 0%"],
-  ["False alarms", "1.1 ± 2.5%", "0.7 ± 1.0%"],
-], { x: 0.6, y: 1.4, w: 7.9, colW: [3.5, 2.0, 2.4], fontSize: 15, color: HX.dk1, border: { type: "solid", color: "DDE3E8", pt: 0.75 },
-  rowH: 0.52, margin: 0.06 });
-card(s, 8.8, 1.4, 3.93, 4.7);
-bullets(s, [
-  "One reservoir state and one loss per hypothesis: a decision costs one update each",
-  "The only false stop: a brick at 7.5 cm/s, just under the 8.5 cm/s threshold, at a moved position",
-  "Zero misses on 54 painful episodes bounds the true miss rate below 5.6% (95%)",
-], 9.05, 1.6, 3.5, 4.4, 15);
-s.addNotes("The detector ran inside the simulator with live observations. All painful contacts were avoided in both tasks. In the continuous-speed task one safe approach was stopped: a brick just below the speed threshold. Over five reservoir seeds the results hold with tight confidence intervals.");
-
-// 19. noise
-s = slideOf("CONTENT", S);
-s.addText("Joint-encoder noise breaks the deployed detector; training over a noise range fixes it", { placeholder: "title" });
-s.addChart(pres.charts.LINE, [
-  { name: "Deployed CESN", labels: ["0", "0.1", "0.3", "1", "3"], values: [100, 98.1, 22.2, 0, 0] },
-  { name: "Trained over U(0, 1) mrad + adaptive threshold", labels: ["0", "0.1", "0.3", "1", "3"], values: [100, 100, 100, 98.1, 0] },
-], { x: 0.6, y: 1.4, w: 7.4, h: 5.3, ...chartText, chartColors: [HX.accent5, HX.accent6], lineSize: 3, lineDataSymbolSize: 8,
-  showLegend: true, legendPos: "b", valAxisMinVal: 0, valAxisMaxVal: 100, valAxisMajorUnit: 25,
-  showTitle: true, title: "Painful episodes stopped (%), vision + proprioception", titleFontSize: 14, titleColor: HX.dk1,
-  showCatAxisTitle: true, catAxisTitle: "joint noise σ (mrad)", catAxisTitleFontSize: 12, catAxisTitleColor: HX.dk2 });
-numbered(s, [
-  ["Why it breaks", "the velocity channel q_t − q_(t−1) moves 0.6–5 mrad per step; noise on two angles swamps it"],
-  ["What helped", "noisy copies at random levels, detector cross-validated at every level, threshold switched by an online noise estimate"],
-  ["What it costs", "1.9% false alarms on clean input; camera noise was tolerated up to σ = 0.1"],
-], 8.3, 1.5, 4.43, 1.7, HX.accent6);
-s.addNotes("All results so far use perfect simulated sensors. Joint noise of 0.3 mrad, about the size of real encoder noise, drops the deployed detector to 22%. The cause is the joint-difference channel. Smoother velocity estimates did not help. Training on noisy copies at random levels, with a detector cross-validated at every level and a threshold that adapts to an online noise estimate, keeps 98% at 1 mrad with no false alarms, at the cost of one false alarm in 54 on clean input.");
-
-// Q2: sensor failures
-s = slideOf("CONTENT", S);
-s.addText("A failed sensor: switching it to the CESN's own prediction keeps the detector working", { placeholder: "title" });
-s.addTable([
-  [{ text: "Failure from step 5", options: { bold: true } }, { text: "Fed as if it worked", options: { bold: true } }, { text: "CESN, detected switch", options: { bold: true } }, { text: "CESN mod. dropout, switch", options: { bold: true } }, { text: "CNMP, switch", options: { bold: true } }],
-  ["Camera frozen", "70.4 / 0%", "85.2 / 0%", { text: "100 / 0%", options: { bold: true, color: HX.accent6 } }, "7.4 / 5.6%"],
-  ["Camera noise", "11.1 / 0%", { text: "100 / 0%", options: { bold: true, color: HX.accent6 } }, "100 / 1.9%", "7.4 / 5.6%"],
-  ["Joints frozen", "11.1 / 1.9%", "11.1 / 1.9%", { text: "98.1 / 1.9%†", options: { bold: true, color: HX.accent6 } }, "5.6 / 16.7%"],
-  ["Joints noise", "7.4 / 0%", "92.6 / 16.7%", { text: "98.1 / 1.9%", options: { bold: true, color: HX.accent6 } }, "20.4 / 63.0%"],
-], { x: 0.6, y: 1.5, w: 12.13, colW: [2.6, 2.3, 2.4, 2.6, 2.23], fontSize: 14, color: HX.dk1, border: { type: "solid", color: "DDE3E8", pt: 0.75 },
-  rowH: 0.55, margin: 0.06 });
-caption(s, "Stopped in time / false alarms, test, vision + joints. † oracle switch: frozen angles look like an arm at rest; an encoder watchdog must flag them.", 0.6, 4.4, 12.13);
-card(s, 0.6, 5.0, 12.13, 1.7);
-s.addText("A classifier has nothing to put in place of a missing input; the CESN feeds back its own prediction of that modality, exactly as between camera frames. The modality-dropout CESN keeps ≥ 98% stopped under every failure.",
-  { x: 0.85, y: 5.1, w: 11.6, h: 1.5, fontSize: 15, color: C.text1, valign: "middle", margin: 0, isTextBox: true });
-s.addNotes("On a robot a missing modality is usually a broken sensor. Feeding the broken signal breaks every model. Replacing it by the CESN's own prediction, detected online from the prediction error, recovers detection; the modality-dropout CESN stays at or above 98 percent stopped under every failure. Frozen joint readings are found too late by the detector and need the controller's encoder watchdog.");
 
 (async () => {
   const out = path.join(__dirname, "CESN_pain_affordance.pptx");
